@@ -58,3 +58,26 @@ func TestIOS16ContextDigestSyntheticControl(t *testing.T) {
 		t.Fatalf("context digest = %x, want %x", got, want)
 	}
 }
+
+func TestIOS16ContextMessageSyntheticControl(t *testing.T) {
+	var message ios16ContextMessage
+	for index := range message {
+		message[index] = byte(31*index + 9)
+	}
+	blocks := ios16ContextBlocksFromMessage(message)
+	if blocks[3][63] != 0x39 {
+		t.Fatalf("padding byte = %x", blocks[3][63])
+	}
+	if got := blocks[4][56:]; string(got) != string([]byte{0xf8, 0x07, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("length field = %x", got)
+	}
+	want, err := hex.DecodeString("05bf336c70dd61d290c58a2959439eac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := ios16ContextDigestModel()
+	got := model.deriveMessage(message)
+	if string(got[:]) != string(want) {
+		t.Fatalf("context message digest = %x, want %x", got, want)
+	}
+}

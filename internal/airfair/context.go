@@ -7,10 +7,14 @@ import (
 
 const contextBlockBytes = 64
 
-const ios16ContextBlockCount = 5
+const (
+	ios16ContextBlockCount   = 5
+	ios16ContextMessageBytes = 255
+)
 
 type contextBlock [contextBlockBytes]byte
 type ios16ContextBlocks [ios16ContextBlockCount]contextBlock
+type ios16ContextMessage [ios16ContextMessageBytes]byte
 
 type contextDigestModel struct {
 	compressor contextCompressor
@@ -78,6 +82,20 @@ func (model *contextDigestModel) derive(blocks ios16ContextBlocks) state16Block 
 		state = model.compressor.compress(state, block)
 	}
 	return state
+}
+
+func ios16ContextBlocksFromMessage(message ios16ContextMessage) ios16ContextBlocks {
+	var blocks ios16ContextBlocks
+	for index, value := range message {
+		blocks[index/contextBlockBytes][index%contextBlockBytes] = value
+	}
+	blocks[3][63] = 0x39
+	binary.LittleEndian.PutUint64(blocks[4][56:], uint64(ios16ContextMessageBytes*8))
+	return blocks
+}
+
+func (model *contextDigestModel) deriveMessage(message ios16ContextMessage) state16Block {
+	return model.derive(ios16ContextBlocksFromMessage(message))
 }
 
 func (compressor *contextCompressor) compress(initial state16Block, block contextBlock) state16Block {
