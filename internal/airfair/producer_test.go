@@ -79,6 +79,38 @@ func TestBuildIOS16Mode7Prefix(t *testing.T) {
 	}
 }
 
+func TestProduceIOS16Mode7SyntheticControl(t *testing.T) {
+	input := ios16Mode7Input{
+		selector: 110103,
+		variable: make([]byte, 27),
+		payload:  make([]byte, 43),
+	}
+	for index := range input.variable {
+		input.variable[index] = byte(17*index + 3)
+	}
+	for index := range input.payload {
+		input.payload[index] = byte(23*index + 5)
+	}
+	for index := range input.tag {
+		input.tag[index] = byte(31*index + 7)
+	}
+	request, err := produceIOS16Mode7(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefixBytes := 9 + len(input.variable)
+	workspace, err := buildIOS16CoreWorkspace(input.selector, input.payload, input.tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(request) != prefixBytes+len(workspace)+trailerResultBytes {
+		t.Fatalf("iOS 16 mode-7 request has %d bytes", len(request))
+	}
+	if string(request[5:5+len(input.variable)]) != string(input.variable) {
+		t.Fatal("iOS 16 mode-7 request did not preserve variable prefix")
+	}
+}
+
 func TestMode7ProducerRejectsWrongHeader(t *testing.T) {
 	producer := syntheticMode7Producer()
 	producer.prefix[1] ^= 1

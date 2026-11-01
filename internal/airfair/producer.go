@@ -33,6 +33,34 @@ type mode7Producer struct {
 	trailerModel trailerModel
 }
 
+type ios16Mode7Input struct {
+	selector uint32
+	variable []byte
+	payload  []byte
+	tag      state16Block
+}
+
+func produceIOS16Mode7(input ios16Mode7Input) ([]byte, error) {
+	prefix, err := buildIOS16Mode7Prefix(input.variable)
+	if err != nil {
+		return nil, err
+	}
+	message, err := deriveIOS16TrailerMessageFromVariableSource(input.variable)
+	if err != nil {
+		return nil, err
+	}
+	workspace, err := buildIOS16CoreWorkspace(input.selector, input.payload, input.tag)
+	if err != nil {
+		return nil, err
+	}
+	producer := mode7Producer{
+		prefix:       prefix,
+		message:      message,
+		trailerModel: ios16TrailerModel(),
+	}
+	return producer.produce(workspace, len(workspace))
+}
+
 func (producer *mode7Producer) produce(corePlaintext []byte, coreBytes int) ([]byte, error) {
 	if len(producer.prefix) < len(mode7ProtocolHeader)+1+4 {
 		return nil, fmt.Errorf("AirFair mode-7 prefix has invalid length %d", len(producer.prefix))

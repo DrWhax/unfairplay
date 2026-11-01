@@ -1,6 +1,8 @@
 package airfair
 
 import (
+	"crypto/aes"
+	"encoding/binary"
 	"encoding/hex"
 	"testing"
 )
@@ -47,6 +49,44 @@ func TestEncryptCoreCBCReturnsRequestedPrefix(t *testing.T) {
 	got[0] ^= 0xff
 	if plaintext[0] == got[0] {
 		t.Fatal("core ciphertext aliases plaintext")
+	}
+}
+
+func TestBuildIOS16CoreWorkspaceSyntheticControl(t *testing.T) {
+	payload := make([]byte, 37)
+	for index := range payload {
+		payload[index] = byte(23*index + 5)
+	}
+	var tag state16Block
+	for index := range tag {
+		tag[index] = byte(31*index + 7)
+	}
+	workspace, err := buildIOS16CoreWorkspace(110103, payload, tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(workspace)%aes.BlockSize != 0 {
+		t.Fatalf("core workspace has %d bytes", len(workspace))
+	}
+	if got := binary.BigEndian.Uint32(workspace[4:8]) ^ 0x878e27a1; got != 110103 {
+		t.Fatalf("core selector = %d", got)
+	}
+	if got := binary.BigEndian.Uint32(workspace[16:20]); got != 7 {
+		t.Fatalf("core mode = %d", got)
+	}
+	if got := binary.BigEndian.Uint32(workspace[20:24]); got != uint32(len(payload)) {
+		t.Fatalf("core payload length = %d", got)
+	}
+	if string(workspace[24:24+len(payload)]) != string(payload) {
+		t.Fatal("core workspace did not preserve payload")
+	}
+	cursor := 24 + len(payload)
+	if string(workspace[cursor:cursor+len(tag)]) != string(tag[:]) {
+		t.Fatal("core workspace did not preserve tag")
+	}
+	cursor += len(tag)
+	if string(workspace[cursor:cursor+len(ios16CoreFixedTail)]) != string(ios16CoreFixedTail[:]) {
+		t.Fatal("core workspace has the wrong fixed tail")
 	}
 }
 
