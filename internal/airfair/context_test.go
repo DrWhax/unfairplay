@@ -223,6 +223,46 @@ func TestIOS16ContextSparseSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestBuildIOS16ContextSourceSyntheticControl(t *testing.T) {
+	cyclic := make([]byte, 67)
+	for index := range cyclic {
+		cyclic[index] = byte(29*index + 11)
+	}
+	source, err := buildIOS16ContextSource(cyclic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix, err := deriveIOS16ContextPrefixFromSource(cyclic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(source[:16]) != string(prefix[:]) {
+		t.Fatalf("context source prefix = %x, want %x", source[:16], prefix)
+	}
+	if string(source[16:len(cyclic)]) != string(cyclic[16:]) {
+		t.Fatalf("context source cyclic overlay = %x, want %x", source[16:len(cyclic)], cyclic[16:])
+	}
+	if string(source[len(cyclic):]) != string(ios16ContextSourceTemplate[len(cyclic):]) {
+		t.Fatal("context source changed the template beyond the cyclic overlay")
+	}
+	got, err := deriveIOS16ContextDigestFromCyclicSource(cyclic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := deriveIOS16ContextDigestFromSource(source)
+	if got != want {
+		t.Fatalf("cyclic source digest = %x, direct source digest = %x", got, want)
+	}
+}
+
+func TestBuildIOS16ContextSourceRejectsUnsupportedLengths(t *testing.T) {
+	for _, size := range []int{0, 15, ios16ContextMessageBytes + 1} {
+		if _, err := buildIOS16ContextSource(make([]byte, size)); err == nil {
+			t.Fatalf("cyclic context source length %d was accepted", size)
+		}
+	}
+}
+
 func TestIOS16ContextStreamHeadRejectsEmptySource(t *testing.T) {
 	if _, err := deriveIOS16ContextStreamHead(nil); err == nil {
 		t.Fatal("empty context stream source was accepted")
