@@ -46,14 +46,30 @@ func TestState16ModelSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestState16InputModelSyntheticControl(t *testing.T) {
+	var model state16InputModel
+	for index := range model.xorMask {
+		model.xorMask[index] = byte(7*index + 5)
+	}
+	want, err := hex.DecodeString("796d415d093521c5d98df1fdc9e51135")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := model.apply(syntheticState16Input())
+	if string(got[:]) != string(want) {
+		t.Fatalf("state16 external input = %x, want %x", got, want)
+	}
+}
+
 func TestTrailerMessageModelSyntheticControl(t *testing.T) {
 	model := trailerMessageModel{source: syntheticState16Model()}
 	for index := range model.head {
+		model.sourceInput.xorMask[index] = byte(7*index + 5)
 		model.head[index] = byte(13*index + 3)
 		model.stateMask[index] = byte(23*index + 11)
 		model.tail[index] = byte(31*index + 17)
 	}
-	want, err := hex.DecodeString("03101d2a3744515e6b7885929facb9c6e2699877441d84fdc5a1ad24ebcaa7f211304f6e8daccbea0928476685a4c3e2")
+	want, err := hex.DecodeString("03101d2a3744515e6b7885929facb9c6fe4fbe3226a8ae395ad3cdbd7c32e14411304f6e8daccbea0928476685a4c3e2")
 	if err != nil {
 		t.Fatal(err)
 	}

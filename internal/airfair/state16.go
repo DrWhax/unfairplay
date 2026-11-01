@@ -12,6 +12,23 @@ type state16Key [aes.BlockSize]byte
 type state16ByteEncoding [state16ByteValues]byte
 type state16Encoding [aes.BlockSize]state16ByteEncoding
 
+// state16InputModel converts the retained-context state into the external
+// input representation consumed by state16Model. The arithmetic is modulo
+// 256 and is identical in every lane; only the final XOR is lane-specific.
+type state16InputModel struct {
+	xorMask state16Block
+}
+
+func (model *state16InputModel) apply(state state16Block) state16Block {
+	var external state16Block
+	for index, value := range state {
+		maskedDouble := byte((uint16(value) << 1) & 0xf3)
+		encoded := byte(uint16(value) + 0x100 - uint16(maskedDouble) + 0x79)
+		external[index] = encoded ^ model.xorMask[index]
+	}
+	return external
+}
+
 // state16Model is the semantic form of the protected retained-state transform:
 //
 //	source = outputEncoding(AES-128(key, inputEncoding^-1(external)))
@@ -68,13 +85,15 @@ func (model *state16Model) apply(external state16Block) (state16Block, error) {
 // trailerMessageModel maps the state16 source into the exact 48-byte MD5
 // message used by both the core key derivation and nested request trailer.
 type trailerMessageModel struct {
-	source    state16Model
-	head      state16Block
-	stateMask state16Block
-	tail      state16Block
+	sourceInput state16InputModel
+	source      state16Model
+	head        state16Block
+	stateMask   state16Block
+	tail        state16Block
 }
 
-func (model *trailerMessageModel) derive(external state16Block) (trailerMD5Message, error) {
+func (model *trailerMessageModel) derive(contextState state16Block) (trailerMD5Message, error) {
+	external := model.sourceInput.apply(contextState)
 	source, err := model.source.apply(external)
 	if err != nil {
 		return trailerMD5Message{}, err
