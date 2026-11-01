@@ -1,0 +1,139 @@
+package airfair
+
+import (
+	"encoding/binary"
+	"math/bits"
+)
+
+const contextBlockBytes = 64
+
+type contextBlock [contextBlockBytes]byte
+
+// contextCompressor is the recovered retained-context compression stage. Its
+// first two phases use MD5's F/G recurrences. After round 31 it performs one
+// state-dependent eight-index cycle over the message words, then completes the
+// H/I recurrences. Feed-forward uses the native byte representation.
+type contextCompressor struct {
+	roundConstants   [64]uint32
+	permutationMasks [4]uint32
+	feedforwardMasks [4]uint32
+}
+
+var contextRotations = [64]int{
+	7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+	5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+	4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+	6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+}
+
+// ios16ContextCompressor is pinned to fairplayd.H2 from iOS 16.7.16 build
+// 20H392 (SHA-256 e3eab59230aea545ed6a46ec058fa73ac30345c3d1e7adda379116bf818b07bb).
+// These are build constants, not captured account or device state.
+func ios16ContextCompressor() contextCompressor {
+	return contextCompressor{
+		roundConstants: [64]uint32{
+			0xf305779e, 0xbb336fe1, 0xa8b610e6, 0x646f4766,
+			0x39043176, 0xaa8847d2, 0x489ee647, 0x55338472,
+			0xeb7a8f90, 0xa863458f, 0x2f089489, 0x7b306e5f,
+			0x52ab5402, 0x9e08e1c5, 0xe83bef02, 0x8b770afc,
+			0x4e1f64dd, 0x52361e86, 0xabec7f5b, 0xc3016a3f,
+			0x1363ad74, 0x85265fd5, 0xfe5ec8cf, 0x0935cbda,
+			0x507414a6, 0x3c48d3fb, 0xc143e1be, 0x4f153466,
+			0x1da36bfb, 0x250cfb1a, 0xf7de5590, 0xf61ab18b,
+			0xf08d0440, 0x572cc981, 0xa3de5126, 0x219d575e,
+			0x8b547f10, 0x8d107832, 0x0ee0558a, 0x52f047e3,
+			0x7dce431f, 0x4cf2ca0b, 0xeb076373, 0x3b70f50b,
+			0x2ada2b0c, 0xb587eac8, 0xab06f9b8, 0x6a438a68,
+			0xf03fe59d, 0x81ed2a96, 0xcca652b4, 0xb909f0af,
+			0xeedafe4a, 0xa52d8247, 0x2913dc4c, 0xae95802b,
+			0x635675db, 0x167d9753, 0xdefe2205, 0x4c2a626e,
+			0xa04d7a3c, 0x4686c4bc, 0xc6d712bc, 0x6dee6893,
+		},
+		permutationMasks: [4]uint32{0x109cba67, 0x2e849988, 0x4d95af59, 0x68ac1b21},
+		feedforwardMasks: [4]uint32{0x4ae5f8b0, 0x7e67a610, 0x64216a7e, 0x65961d72},
+	}
+}
+
+func (compressor *contextCompressor) compress(initial state16Block, block contextBlock) state16Block {
+	var words [16]uint32
+	for index := range words {
+		words[index] = binary.LittleEndian.Uint32(block[index*4:])
+	}
+	a := binary.LittleEndian.Uint32(initial[0:4])
+	b := binary.LittleEndian.Uint32(initial[4:8])
+	c := binary.LittleEndian.Uint32(initial[8:12])
+	d := binary.LittleEndian.Uint32(initial[12:16])
+	for round := 0; round < 64; round++ {
+		if round == 32 {
+			compressor.permuteWords(&words, a, b, c, d)
+		}
+		var function uint32
+		var word int
+		switch {
+		case round < 16:
+			function = (b & c) | (^b & d)
+			word = round
+		case round < 32:
+			function = (d & b) | (^d & c)
+			word = (5*round + 1) % 16
+		case round < 48:
+			function = b ^ c ^ d
+			word = (3*round + 5) % 16
+		default:
+			function = c ^ (b | ^d)
+			word = (7 * round) % 16
+		}
+		mixed := a + function + words[word] + compressor.roundConstants[round]
+		a, d, c, b = d, c, b, b+bits.RotateLeft32(mixed, contextRotations[round])
+	}
+	return compressor.feedforward(initial, [4]uint32{a, b, c, d})
+}
+
+func (compressor *contextCompressor) permuteWords(words *[16]uint32, a, b, c, d uint32) {
+	encoded := [4]uint32{
+		a ^ compressor.permutationMasks[0],
+		b ^ compressor.permutationMasks[1],
+		c ^ compressor.permutationMasks[2],
+		d ^ compressor.permutationMasks[3],
+	}
+	indices := [8]int{
+		int(encoded[0]&0xf) ^ 7,
+		int(encoded[1]&0xf) ^ 8,
+		int(encoded[2]&0xf) ^ 9,
+		int(encoded[3]&0xf) ^ 1,
+		int((encoded[0]>>4)&0xf) ^ 6,
+		int((encoded[1]>>4)&0xf) ^ 8,
+		int((encoded[2]>>4)&0xf) ^ 5,
+		int((encoded[3]>>4)&0xf) ^ 2,
+	}
+	saved := words[indices[0]]
+	for index := 0; index < len(indices)-1; index++ {
+		words[indices[index]] = words[indices[index+1]]
+	}
+	words[indices[len(indices)-1]] = saved
+}
+
+func (compressor *contextCompressor) feedforward(initial state16Block, working [4]uint32) state16Block {
+	output := initial
+	a := working[0] ^ compressor.feedforwardMasks[0]
+	b := working[1] ^ compressor.feedforwardMasks[1]
+	c := working[2] ^ compressor.feedforwardMasks[2]
+	d := working[3] ^ compressor.feedforwardMasks[3]
+	output[0] = byte(uint32(output[0]) + (a ^ 0x4b) + (((a << 1) & 0xfffffff7) ^ 0x60) + 5)
+	output[1] = byte(uint32(output[1]) + (0x82 ^ (a >> 8)) + ((0xf4 & (a >> 7)) ^ 0xf0) - 0x7a)
+	output[2] = byte(uint32(output[2]) + (0xcb ^ (a >> 16)) + ((0x5c & (a >> 15)) ^ 0x48) - 0x2e)
+	output[3] = byte(uint32(output[3]) + (0xb4 ^ (a >> 24)) + (((a >> 23) & 0xfc) ^ 0x94) + 2)
+	output[4] = byte(uint32(output[4]) + (b ^ 0xec) + (((b << 1) & 0xf8) ^ 0x20) + 4)
+	output[5] = byte(uint32(output[5]) + (0x4b ^ (b >> 8)) + ((0xda & (b >> 7)) ^ 0x48) + 0x13)
+	output[6] = byte(uint32(output[6]) + (0x5b ^ (b >> 16)) + (((b >> 15) & 0x78) ^ 0x48) - 0x3c)
+	output[7] = byte(uint32(output[7]) + (0xc9 ^ (b >> 24)) + ((0x6e & (b >> 23)) ^ 0x6c) + 0x49)
+	output[8] = byte(uint32(output[8]) + (c ^ 0x82) + (0xf8 & ^(c << 1)) + 4)
+	output[9] = byte(uint32(output[9]) + (0x91 ^ (c >> 8)) + ((0xf6 & (c >> 7)) ^ 0xd4) + 5)
+	output[10] = byte(uint32(output[10]) + ((c >> 16) ^ 0x1f) + (((c >> 15) & 0x7c) ^ 0x40) - 0x3e)
+	output[11] = byte(uint32(output[11]) + (0x1a ^ (c >> 24)) + (((c >> 23) & 0xfc) ^ 0xc8) - 0x7e)
+	output[12] = byte(uint32(output[12]) + (d ^ 0x84) + ((0xec & (d << 1)) ^ 0xe4) + 0x0a)
+	output[13] = byte(uint32(output[13]) + ((d >> 8) ^ 0x62) + (0x3a ^ ((d >> 8) << 1)) - 0x7f)
+	output[14] = byte(uint32(output[14]) + (0x4c ^ (d >> 16)) + ((0xb4 & (d >> 15)) ^ 0x24) + 0x26)
+	output[15] = byte(uint32(output[15]) + ((d >> 24) ^ 0x99999999) + (((d >> 23) & 0xf8) ^ 0xc8) + 4)
+	return output
+}
