@@ -233,6 +233,16 @@ func assembleIOS16ContextStream(source []byte) (ios16ContextPrefixStream, error)
 	return stream, nil
 }
 
+func deriveIOS16ContextPrefixFromSource(source []byte) (state16Block, error) {
+	stream, err := assembleIOS16ContextStream(source)
+	if err != nil {
+		return state16Block{}, err
+	}
+	sparse := applyIOS16ContextSparse(stream)
+	seed := deriveIOS16ContextSeed(sparse.state.seedInputs())
+	return deriveIOS16ContextPrefix(seed, sparse.stream), nil
+}
+
 // mixIOS16ContextPrefixFinal is the final in-place permutation used to produce
 // the first 16 context-message bytes. Earlier producer stages supply its input.
 func mixIOS16ContextPrefixFinal(state state16Block) state16Block {

@@ -167,6 +167,45 @@ func TestAssembleIOS16ContextStreamSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestIOS16ContextSparseSyntheticControl(t *testing.T) {
+	source := make([]byte, 67)
+	for index := range source {
+		source[index] = byte(29*index + 11)
+	}
+	stream, err := assembleIOS16ContextStream(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := applyIOS16ContextSparse(stream)
+	wantStream, err := hex.DecodeString("6b610454c87ff7e1c664a5b5fa2781c72049480aa26896eedd6d8e0b3a4f7cf7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamDigest := sha256.Sum256(result.stream[:])
+	if string(streamDigest[:]) != string(wantStream) {
+		t.Fatalf("sparse context stream SHA-256 = %x, want %x", streamDigest, wantStream)
+	}
+	wantSeed, err := hex.DecodeString("93e7683235ffe48cb7e503e33472736f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := deriveIOS16ContextSeed(result.state.seedInputs())
+	if string(seed[:]) != string(wantSeed) {
+		t.Fatalf("sparse context seed = %x, want %x", seed, wantSeed)
+	}
+	wantPrefix, err := hex.DecodeString("998198c5a024fa42ba29c28e3bc476db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix, err := deriveIOS16ContextPrefixFromSource(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(prefix[:]) != string(wantPrefix) {
+		t.Fatalf("context prefix = %x, want %x", prefix, wantPrefix)
+	}
+}
+
 func TestIOS16ContextStreamHeadRejectsEmptySource(t *testing.T) {
 	if _, err := deriveIOS16ContextStreamHead(nil); err == nil {
 		t.Fatal("empty context stream source was accepted")
