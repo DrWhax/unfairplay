@@ -82,6 +82,38 @@ func TestTrailerMessageModelSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestIOS16TrailerMessageModelBuildConstants(t *testing.T) {
+	model := ios16TrailerMessageModel()
+	for position := range model.source.inputEncoding {
+		for value := 0; value < state16ByteValues; value++ {
+			if got, want := model.source.inputEncoding[position][value], byte(value)^0x79; got != want {
+				t.Fatalf("input encoding %d[%d] = %x, want %x", position, value, got, want)
+			}
+			if got, want := model.source.outputEncoding[position][value], byte(value)^model.stateMask[position]; got != want {
+				t.Fatalf("output encoding %d[%d] = %x, want %x", position, value, got, want)
+			}
+		}
+	}
+}
+
+func TestDeriveIOS16TrailerMessageFromCyclicSourceSyntheticControl(t *testing.T) {
+	cyclic := make([]byte, 67)
+	for index := range cyclic {
+		cyclic[index] = byte(29*index + 11)
+	}
+	want, err := hex.DecodeString("d76d477d8e068d7778b4c50be5b7b41e509a444d0f1e2ae6c47b0a08a8227577fdd456283edb797ec931a1edd379172c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := deriveIOS16TrailerMessageFromCyclicSource(cyclic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got[:]) != string(want) {
+		t.Fatalf("iOS 16 trailer message = %x, want %x", got, want)
+	}
+}
+
 func TestState16ModelRejectsNonPermutationEncoding(t *testing.T) {
 	controls := []struct {
 		name   string

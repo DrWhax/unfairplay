@@ -92,6 +92,49 @@ type trailerMessageModel struct {
 	tail        state16Block
 }
 
+// ios16TrailerMessageModel is pinned to fairplayd.H2 from iOS 16.7.16 build
+// 20H392. DarkPhoenix recovery initially produced byte tables; exhaustive
+// evaluation reduced every input table to XOR 0x79 and every output table to
+// a lane-specific XOR, leaving an ordinary AES-128 transform.
+func ios16TrailerMessageModel() trailerMessageModel {
+	model := trailerMessageModel{
+		sourceInput: state16InputModel{xorMask: state16Block{
+			0xf6, 0xa2, 0x89, 0xdc, 0xd4, 0x2a, 0x80, 0xe9,
+			0xef, 0x77, 0x7f, 0x5e, 0xb0, 0xec, 0x72, 0x9f,
+		}},
+		source: state16Model{
+			key: state16Key{
+				0x48, 0xd5, 0x41, 0xcc, 0x77, 0x4f, 0x01, 0xdf,
+				0x4d, 0x86, 0x77, 0xcd, 0x4f, 0xb0, 0x3a, 0xc4,
+			},
+		},
+		head: state16Block{
+			0xd7, 0x6d, 0x47, 0x7d, 0x8e, 0x06, 0x8d, 0x77,
+			0x78, 0xb4, 0xc5, 0x0b, 0xe5, 0xb7, 0xb4, 0x1e,
+		},
+		stateMask: state16Block{
+			0x0b, 0x80, 0xb6, 0xbb, 0x34, 0x98, 0xa0, 0x94,
+			0xce, 0xe9, 0xbe, 0xb3, 0xe3, 0x7f, 0xba, 0xae,
+		},
+		tail: state16Block{
+			0xfd, 0xd4, 0x56, 0x28, 0x3e, 0xdb, 0x79, 0x7e,
+			0xc9, 0x31, 0xa1, 0xed, 0xd3, 0x79, 0x17, 0x2c,
+		},
+	}
+	inputMask := byte(0x79)
+	outputMasks := state16Block{
+		0x0b, 0x80, 0xb6, 0xbb, 0x34, 0x98, 0xa0, 0x94,
+		0xce, 0xe9, 0xbe, 0xb3, 0xe3, 0x7f, 0xba, 0xae,
+	}
+	for position := range model.source.inputEncoding {
+		for value := 0; value < state16ByteValues; value++ {
+			model.source.inputEncoding[position][value] = byte(value) ^ inputMask
+			model.source.outputEncoding[position][value] = byte(value) ^ outputMasks[position]
+		}
+	}
+	return model
+}
+
 func (model *trailerMessageModel) derive(contextState state16Block) (trailerMD5Message, error) {
 	external := model.sourceInput.apply(contextState)
 	source, err := model.source.apply(external)
@@ -105,4 +148,13 @@ func (model *trailerMessageModel) derive(contextState state16Block) (trailerMD5M
 	}
 	copy(message[2*aes.BlockSize:], model.tail[:])
 	return message, nil
+}
+
+func deriveIOS16TrailerMessageFromCyclicSource(cyclicSource []byte) (trailerMD5Message, error) {
+	contextState, err := deriveIOS16ContextDigestFromCyclicSource(cyclicSource)
+	if err != nil {
+		return trailerMD5Message{}, err
+	}
+	model := ios16TrailerMessageModel()
+	return model.derive(contextState)
 }
