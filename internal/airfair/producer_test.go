@@ -111,6 +111,40 @@ func TestProduceIOS16Mode7SyntheticControl(t *testing.T) {
 	}
 }
 
+func TestProduceStructuredIOS16Mode7SyntheticControl(t *testing.T) {
+	input := ios16StructuredMode7Input{
+		selector: 110103,
+		variable: make([]byte, 27),
+		payload:  syntheticIOS16PayloadMaterial(16),
+	}
+	for index := range input.variable {
+		input.variable[index] = byte(17*index + 3)
+	}
+	for index := range input.tag {
+		input.tag[index] = byte(31*index + 7)
+	}
+	payload, err := buildIOS16Payload(input.payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := produceIOS16Mode7(ios16Mode7Input{
+		selector: input.selector,
+		variable: input.variable,
+		payload:  payload,
+		tag:      input.tag,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := produceStructuredIOS16Mode7(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("structured iOS 16 request = %x, want %x", got, want)
+	}
+}
+
 func TestMode7ProducerRejectsWrongHeader(t *testing.T) {
 	producer := syntheticMode7Producer()
 	producer.prefix[1] ^= 1

@@ -40,6 +40,26 @@ type ios16Mode7Input struct {
 	tag      state16Block
 }
 
+type ios16StructuredMode7Input struct {
+	selector uint32
+	variable []byte
+	payload  ios16PayloadMaterial
+	tag      state16Block
+}
+
+func produceStructuredIOS16Mode7(input ios16StructuredMode7Input) ([]byte, error) {
+	payload, err := buildIOS16Payload(input.payload)
+	if err != nil {
+		return nil, err
+	}
+	return produceIOS16Mode7(ios16Mode7Input{
+		selector: input.selector,
+		variable: input.variable,
+		payload:  payload,
+		tag:      input.tag,
+	})
+}
+
 func produceIOS16Mode7(input ios16Mode7Input) ([]byte, error) {
 	prefix, err := buildIOS16Mode7Prefix(input.variable)
 	if err != nil {
