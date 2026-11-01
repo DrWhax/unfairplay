@@ -48,15 +48,16 @@ type ios16StructuredMode7Input struct {
 }
 
 type ios16EntropyMode7Input struct {
-	selector uint32
-	retained ios16RetainedEntropy
-	words    ios16WordEntropy
-	payload  ios16PayloadRemainder
+	selector     uint32
+	retained     ios16RetainedEntropy
+	words        ios16WordEntropy
+	payloadState ios16PayloadStateRemainder
 }
 
 func produceEntropyIOS16Mode7(input ios16EntropyMode7Input) ([]byte, error) {
 	selections := deriveIOS16WordSelections(input.words)
-	payload, tag, err := deriveIOS16PayloadMaterial(input.retained, selections.payloadVariableBytes, input.payload)
+	remainder := deriveIOS16PayloadRemainder(input.words, input.payloadState)
+	payload, tag, err := deriveIOS16PayloadMaterial(input.retained, selections.payloadVariableBytes, remainder)
 	if err != nil {
 		return nil, err
 	}

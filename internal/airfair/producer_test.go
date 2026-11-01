@@ -164,19 +164,9 @@ func TestProduceEntropyIOS16Mode7SyntheticControl(t *testing.T) {
 			input.words.words[word][index] = byte(29*word + 31*index + 11)
 		}
 	}
-	input.payload.lead = 0x23
-	for index := range input.payload.nonce0 {
-		input.payload.nonce0[index] = byte(37*index + 13)
-	}
-	for index := range input.payload.nonce1 {
-		input.payload.nonce1[index] = byte(41*index + 17)
-		input.payload.nonce2[index] = byte(43*index + 19)
-		input.payload.stateHead[index] = byte(47*index + 23)
-	}
-	for word := range input.payload.tailWords {
-		for index := range input.payload.tailWords[word] {
-			input.payload.tailWords[word][index] = byte(53*word + 59*index + 29)
-		}
+	input.payloadState.lead = 0x23
+	for index := range input.payloadState.stateHead {
+		input.payloadState.stateHead[index] = byte(47*index + 23)
 	}
 	request, err := produceEntropyIOS16Mode7(input)
 	if err != nil {
