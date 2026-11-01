@@ -2,6 +2,7 @@ package airfair
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math/bits"
 )
 
@@ -10,12 +11,15 @@ const contextBlockBytes = 64
 const (
 	ios16ContextBlockCount        = 5
 	ios16ContextMessageBytes      = 255
+	ios16ContextStreamHeadBytes   = 319
+	ios16ContextStreamHeadRounds  = 4
 	ios16ContextPrefixStreamBytes = 447
 )
 
 type contextBlock [contextBlockBytes]byte
 type ios16ContextBlocks [ios16ContextBlockCount]contextBlock
 type ios16ContextMessage [ios16ContextMessageBytes]byte
+type ios16ContextStreamHead [ios16ContextStreamHeadBytes]byte
 type ios16ContextPrefixStream [ios16ContextPrefixStreamBytes]byte
 
 // ios16ContextSeedInputs contains the two normalized 32-bit terms consumed by
@@ -135,6 +139,46 @@ func deriveIOS16ContextSeed(input ios16ContextSeedInputs) state16Block {
 	}
 	state = mixIOS16ContextSeedPass(state, input.firstPass)
 	return mixIOS16ContextSeedPass(state, input.secondPass)
+}
+
+func expandIOS16ContextStreamHead(source []byte) (ios16ContextStreamHead, error) {
+	var state ios16ContextStreamHead
+	if len(source) == 0 {
+		return state, fmt.Errorf("AirFair context stream source is empty")
+	}
+	for index := range state {
+		state[index] = source[index%len(source)]
+	}
+	return state, nil
+}
+
+// mixIOS16ContextStreamHead is the recovered in-place four-round transform for
+// the first 319 bytes of the retained-context stream. Its three source indices
+// are unsigned 32-bit counters. Their initial negative-looking values wrap at
+// 2^32 before reduction modulo 319; replacing that behavior with signed modulo
+// changes 318 or 319 output bytes in observed controls.
+func mixIOS16ContextStreamHead(state ios16ContextStreamHead) ios16ContextStreamHead {
+	const steps = ios16ContextStreamHeadBytes * ios16ContextStreamHeadRounds
+	for step := uint32(0); step < steps; step++ {
+		lane := step % ios16ContextStreamHeadBytes
+		a := state[(uint32(0xfffffff3)+step)%ios16ContextStreamHeadBytes]
+		b := state[(uint32(0xffffffc7)+step)%ios16ContextStreamHeadBytes]
+		c := state[(uint32(0xffffff65)+step)%ios16ContextStreamHeadBytes]
+		mixed := state[lane] ^ (bits.RotateLeft8(a, 3) ^ 0xcb) ^ 0x79
+		mixed += bits.RotateLeft8(b, 5) ^ 0x2f
+		value := uint32(mixed^0xbf) - uint32(bits.RotateLeft8(c, 7)^0xbc) +
+			uint32((mixed&0x3f)<<1) + 0x41
+		state[lane] = mixIOS16ContextSeedByte(value)
+	}
+	return state
+}
+
+func deriveIOS16ContextStreamHead(source []byte) (ios16ContextStreamHead, error) {
+	state, err := expandIOS16ContextStreamHead(source)
+	if err != nil {
+		return state, err
+	}
+	return mixIOS16ContextStreamHead(state), nil
 }
 
 // mixIOS16ContextPrefixFinal is the final in-place permutation used to produce

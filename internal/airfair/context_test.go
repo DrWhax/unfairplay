@@ -1,6 +1,7 @@
 package airfair
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"testing"
 )
@@ -116,6 +117,40 @@ func TestIOS16ContextSeedSyntheticControl(t *testing.T) {
 	got := deriveIOS16ContextSeed(input)
 	if string(got[:]) != string(want) {
 		t.Fatalf("context seed = %x, want %x", got, want)
+	}
+}
+
+func TestIOS16ContextStreamHeadSyntheticControl(t *testing.T) {
+	source := make([]byte, 67)
+	for index := range source {
+		source[index] = byte(29*index + 11)
+	}
+	expanded, err := expandIOS16ContextStreamHead(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, value := range expanded {
+		if value != source[index%len(source)] {
+			t.Fatalf("expanded context stream byte %d = %x, want %x", index, value, source[index%len(source)])
+		}
+	}
+	got, err := deriveIOS16ContextStreamHead(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := hex.DecodeString("33a60906078a3fa5315056a6b4aa78680953f4111c156044505b8587db69a7f8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(got[:])
+	if string(digest[:]) != string(want) {
+		t.Fatalf("context stream head SHA-256 = %x, want %x", digest, want)
+	}
+}
+
+func TestIOS16ContextStreamHeadRejectsEmptySource(t *testing.T) {
+	if _, err := deriveIOS16ContextStreamHead(nil); err == nil {
+		t.Fatal("empty context stream source was accepted")
 	}
 }
 
