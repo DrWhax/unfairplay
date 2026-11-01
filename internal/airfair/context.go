@@ -98,6 +98,18 @@ func (model *contextDigestModel) deriveMessage(message ios16ContextMessage) stat
 	return model.derive(ios16ContextBlocksFromMessage(message))
 }
 
+// mixIOS16ContextPrefixFinal is the final in-place permutation used to produce
+// the first 16 context-message bytes. Earlier producer stages supply its input.
+func mixIOS16ContextPrefixFinal(state state16Block) state16Block {
+	for step := 0; step < 256; step++ {
+		index := step & 15
+		state[index] ^= bits.RotateLeft8(state[(index+9)&15]^0x79, 1) ^
+			bits.RotateLeft8(state[(index+11)&15]^0x79, 6) ^
+			bits.RotateLeft8(state[(index+15)&15]^0x79, 5)
+	}
+	return state
+}
+
 func (compressor *contextCompressor) compress(initial state16Block, block contextBlock) state16Block {
 	var words [16]uint32
 	for index := range words {

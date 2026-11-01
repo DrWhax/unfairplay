@@ -81,3 +81,18 @@ func TestIOS16ContextMessageSyntheticControl(t *testing.T) {
 		t.Fatalf("context message digest = %x, want %x", got, want)
 	}
 }
+
+func TestMixIOS16ContextPrefixFinalSyntheticControl(t *testing.T) {
+	var state state16Block
+	for index := range state {
+		state[index] = byte(13*index + 5)
+	}
+	want, err := hex.DecodeString("3e2461c3db1d2012c3ba020cc100eceb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mixIOS16ContextPrefixFinal(state)
+	if string(got[:]) != string(want) {
+		t.Fatalf("mixed context prefix = %x, want %x", got, want)
+	}
+}
