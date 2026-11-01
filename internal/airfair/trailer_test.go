@@ -17,15 +17,18 @@ func TestTrailerModelSyntheticControl(t *testing.T) {
 	for index := range model.innerPrefix {
 		model.innerPrefix[index] = byte(29*index + 11)
 	}
-	for index := range model.outerPrefix {
-		model.outerPrefix[index] = byte(31*index + 5)
+	for index := range model.outerHeadMask {
+		model.outerHeadMask[index] = byte(37*index + 2)
+	}
+	for index := range model.outerTail {
+		model.outerTail[index] = byte(31*index + 5)
 	}
 	request := make([]byte, 322)
 	for index := range request {
 		request[index] = byte(19*index + 23)
 	}
 
-	want, err := hex.DecodeString("57dad5c2d2e7f273e9d37508df5ce31e9f67dec3")
+	want, err := hex.DecodeString("7e744f89bbae2a5212673f9905e997eca0b3b36b")
 	if err != nil {
 		t.Fatal(err)
 	}

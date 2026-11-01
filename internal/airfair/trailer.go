@@ -1,14 +1,13 @@
 package airfair
 
 import (
-	"crypto/md5"  // #nosec G501 -- exact AirFair protocol compatibility transform.
 	"crypto/sha1" // #nosec G505 -- exact AirFair protocol compatibility transform.
 	"fmt"
 )
 
 const (
 	trailerMD5MessageBytes  = 48
-	trailerDigestBytes      = md5.Size
+	trailerDigestBytes      = coreKeyBytes
 	trailerInnerPrefixBytes = 48
 	trailerOuterPrefixBytes = 64
 	trailerResultBytes      = sha1.Size
@@ -23,9 +22,10 @@ type trailerDigest [trailerResultBytes]byte
 // standard MD5 and nested SHA-1 operations. The model is data, not protected
 // instructions or a recovered control-flow graph.
 type trailerModel struct {
-	digestMask  [trailerDigestBytes]byte
-	innerPrefix [trailerInnerPrefixBytes]byte
-	outerPrefix [trailerOuterPrefixBytes]byte
+	digestMask    [trailerDigestBytes]byte
+	innerPrefix   [trailerInnerPrefixBytes]byte
+	outerHeadMask [coreKeyBytes]byte
+	outerTail     [trailerOuterPrefixBytes - coreKeyBytes]byte
 }
 
 // sum reproduces the semantic mode-7 trailer construction:
@@ -41,7 +41,7 @@ func (model *trailerModel) sum(message trailerMD5Message, requestWithoutTrailer 
 		return trailerDigest{}, fmt.Errorf("AirFair request before trailer has invalid length %d", len(requestWithoutTrailer))
 	}
 
-	digest := md5.Sum(message[:]) // #nosec G401 -- exact AirFair protocol transform.
+	digest := deriveCoreKey(message)
 	var maskedDigest [trailerDigestBytes]byte
 	for index, value := range digest {
 		maskedDigest[index] = value ^ model.digestMask[index]
@@ -54,7 +54,12 @@ func (model *trailerModel) sum(message trailerMD5Message, requestWithoutTrailer 
 	inner := innerHash.Sum(nil)
 
 	outerHash := sha1.New() // #nosec G401 -- exact AirFair protocol transform.
-	_, _ = outerHash.Write(model.outerPrefix[:])
+	var outerHead [coreKeyBytes]byte
+	for index, value := range digest {
+		outerHead[index] = value ^ model.outerHeadMask[index]
+	}
+	_, _ = outerHash.Write(outerHead[:])
+	_, _ = outerHash.Write(model.outerTail[:])
 	_, _ = outerHash.Write(inner)
 	var result trailerDigest
 	copy(result[:], outerHash.Sum(nil))
