@@ -18,6 +18,16 @@ type ios16ContextBlocks [ios16ContextBlockCount]contextBlock
 type ios16ContextMessage [ios16ContextMessageBytes]byte
 type ios16ContextPrefixStream [ios16ContextPrefixStreamBytes]byte
 
+// ios16ContextSeedInputs contains the two normalized 32-bit terms consumed by
+// the retained-context seed mixer. The protected producer computes these terms
+// from live context registers and state slots; keeping that still-unrecovered
+// source selection outside this type prevents captured device state from being
+// mistaken for build constants.
+type ios16ContextSeedInputs struct {
+	firstPass  [16]uint32
+	secondPass [16]uint32
+}
+
 type contextDigestModel struct {
 	compressor contextCompressor
 	initial    state16Block
@@ -98,6 +108,33 @@ func ios16ContextBlocksFromMessage(message ios16ContextMessage) ios16ContextBloc
 
 func (model *contextDigestModel) deriveMessage(message ios16ContextMessage) state16Block {
 	return model.derive(ios16ContextBlocksFromMessage(message))
+}
+
+// mixIOS16ContextSeedByte is the exact low-byte result of the native 32-bit
+// arithmetic. The apparently wider mask matters to the instruction semantics,
+// even though only the resulting low byte is retained.
+func mixIOS16ContextSeedByte(value uint32) byte {
+	return byte(value - ((value << 1) & 0xfffffff3) + 0x79)
+}
+
+func mixIOS16ContextSeedPass(state state16Block, terms [16]uint32) state16Block {
+	for index, term := range terms {
+		state[index] = mixIOS16ContextSeedByte(term + uint32(state[index]^0x79))
+	}
+	return state
+}
+
+// deriveIOS16ContextSeed replaces the flattened native implementation with
+// its recovered semantics: initialize all lanes to 0xf6, then apply two
+// independent 16-lane passes. This stage was verified at every intermediate
+// store across three successful iOS 16.7.16 controls.
+func deriveIOS16ContextSeed(input ios16ContextSeedInputs) state16Block {
+	var state state16Block
+	for index := range state {
+		state[index] = 0xf6
+	}
+	state = mixIOS16ContextSeedPass(state, input.firstPass)
+	return mixIOS16ContextSeedPass(state, input.secondPass)
 }
 
 // mixIOS16ContextPrefixFinal is the final in-place permutation used to produce

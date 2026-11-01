@@ -82,6 +82,43 @@ func TestIOS16ContextMessageSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestIOS16ContextSeedSyntheticControl(t *testing.T) {
+	input := ios16ContextSeedInputs{
+		firstPass: [16]uint32{
+			0x10203040, 0x21334557, 0x32465a6e, 0x43596f85,
+			0x546c849c, 0x657f99b3, 0x7692aeca, 0x87a5c3e1,
+			0x98b8d8f8, 0xa9cbee0f, 0xbadf0326, 0xcbf2183d,
+			0xdd052d54, 0xee18426b, 0xff2b5782, 0x103e6c99,
+		},
+		secondPass: [16]uint32{
+			0xf0e0d0c0, 0xe3d5c7b9, 0xd6cabeb2, 0xc9bfb5ab,
+			0xbcb4aca4, 0xafa9a39d, 0xa29e9a96, 0x9593918f,
+			0x88888888, 0x7b7d7f81, 0x6e72767a, 0x61676d73,
+			0x545c646c, 0x47515b65, 0x3a46525e, 0x2d3b4957,
+		},
+	}
+	wantIntermediate, err := hex.DecodeString("b69f846d523b2009fee7ccb59a836851")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var initial state16Block
+	for index := range initial {
+		initial[index] = 0xf6
+	}
+	intermediate := mixIOS16ContextSeedPass(initial, input.firstPass)
+	if string(intermediate[:]) != string(wantIntermediate) {
+		t.Fatalf("intermediate context seed = %x, want %x", intermediate, wantIntermediate)
+	}
+	want, err := hex.DecodeString("f6e6d6c6b6a696867666564636261606")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := deriveIOS16ContextSeed(input)
+	if string(got[:]) != string(want) {
+		t.Fatalf("context seed = %x, want %x", got, want)
+	}
+}
+
 func TestMixIOS16ContextPrefixFinalSyntheticControl(t *testing.T) {
 	var state state16Block
 	for index := range state {
