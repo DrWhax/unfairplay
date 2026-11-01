@@ -28,6 +28,24 @@ type trailerModel struct {
 	outerTail     [trailerOuterPrefixBytes - coreKeyBytes]byte
 }
 
+func ios16TrailerModel() trailerModel {
+	model := trailerModel{
+		digestMask: [trailerDigestBytes]byte{
+			0x40, 0xfe, 0x6d, 0xf4, 0xa3, 0x3b, 0xf1, 0xf1,
+			0xb9, 0x01, 0x05, 0x84, 0x60, 0x35, 0xa6, 0x85,
+		},
+		outerHeadMask: [coreKeyBytes]byte{
+			0x2a, 0x94, 0x07, 0x9e, 0xc9, 0x51, 0x9b, 0x9b,
+			0xd3, 0x6b, 0x6f, 0xee, 0x0a, 0x5f, 0xcc, 0xef,
+		},
+	}
+	for index := range model.innerPrefix {
+		model.innerPrefix[index] = 0x36
+		model.outerTail[index] = 0x5c
+	}
+	return model
+}
+
 // sum reproduces the semantic mode-7 trailer construction:
 //
 //	digest = MD5(message)

@@ -50,6 +50,18 @@ func TestTrailerModelSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestIOS16TrailerModelConstants(t *testing.T) {
+	model := ios16TrailerModel()
+	for index := range model.innerPrefix {
+		if model.innerPrefix[index] != 0x36 {
+			t.Fatalf("inner prefix byte %d = %x, want 36", index, model.innerPrefix[index])
+		}
+		if model.outerTail[index] != 0x5c {
+			t.Fatalf("outer tail byte %d = %x, want 5c", index, model.outerTail[index])
+		}
+	}
+}
+
 func TestTrailerModelRejectsInvalidRequestGeometry(t *testing.T) {
 	var model trailerModel
 	var message trailerMD5Message
