@@ -7,7 +7,15 @@ import (
 
 const contextBlockBytes = 64
 
+const ios16ContextBlockCount = 5
+
 type contextBlock [contextBlockBytes]byte
+type ios16ContextBlocks [ios16ContextBlockCount]contextBlock
+
+type contextDigestModel struct {
+	compressor contextCompressor
+	initial    state16Block
+}
 
 // contextCompressor is the recovered retained-context compression stage. Its
 // first two phases use MD5's F/G recurrences. After round 31 it performs one
@@ -52,6 +60,24 @@ func ios16ContextCompressor() contextCompressor {
 		permutationMasks: [4]uint32{0x109cba67, 0x2e849988, 0x4d95af59, 0x68ac1b21},
 		feedforwardMasks: [4]uint32{0x4ae5f8b0, 0x7e67a610, 0x64216a7e, 0x65961d72},
 	}
+}
+
+func ios16ContextDigestModel() contextDigestModel {
+	return contextDigestModel{
+		compressor: ios16ContextCompressor(),
+		initial: state16Block{
+			0xa8, 0x99, 0x8c, 0xf4, 0x99, 0xce, 0x99, 0xa8,
+			0xce, 0xac, 0x6c, 0xf6, 0xce, 0x6c, 0xa8, 0x85,
+		},
+	}
+}
+
+func (model *contextDigestModel) derive(blocks ios16ContextBlocks) state16Block {
+	state := model.initial
+	for _, block := range blocks {
+		state = model.compressor.compress(state, block)
+	}
+	return state
 }
 
 func (compressor *contextCompressor) compress(initial state16Block, block contextBlock) state16Block {

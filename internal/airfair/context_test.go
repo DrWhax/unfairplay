@@ -40,3 +40,21 @@ func TestContextWordPermutationCyclesDuplicatesInOrder(t *testing.T) {
 		t.Fatalf("permuted words = %v, want %v", words, want)
 	}
 }
+
+func TestIOS16ContextDigestSyntheticControl(t *testing.T) {
+	var blocks ios16ContextBlocks
+	for blockIndex := range blocks {
+		for index := range blocks[blockIndex] {
+			blocks[blockIndex][index] = byte(17*blockIndex + 29*index + 3)
+		}
+	}
+	want, err := hex.DecodeString("387e94ec797a75a676455dc7e74027c0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := ios16ContextDigestModel()
+	got := model.derive(blocks)
+	if string(got[:]) != string(want) {
+		t.Fatalf("context digest = %x, want %x", got, want)
+	}
+}
