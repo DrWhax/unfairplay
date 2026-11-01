@@ -1,16 +1,21 @@
 package airfair
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"testing"
 )
 
 func syntheticMode7Producer() mode7Producer {
 	var producer mode7Producer
+	producer.prefix = make(mode7Prefix, 50)
 	for index := range producer.prefix {
 		producer.prefix[index] = byte(41*index + 17)
 	}
 	copy(producer.prefix[:4], mode7ProtocolHeader[:])
+	producer.prefix[4] = byte(len(producer.prefix) - 9)
+	clear(producer.prefix[len(producer.prefix)-4:])
+	producer.prefix[len(producer.prefix)-1] = 6
 	for index := range producer.message {
 		producer.message[index] = byte(13*index + 7)
 	}
@@ -38,7 +43,7 @@ func TestMode7ProducerSyntheticControl(t *testing.T) {
 	for index := range plaintext {
 		plaintext[index] = byte(31*index + 5)
 	}
-	want, err := hex.DecodeString("00030004b5de07305982abd4fd264f78a1caf31c456e97c0e9123b648db6df08315a83acd5fe275079a2cbf41d466f98c1eaba26518b0684772e31a16eef076095abe41d10e6f72d20ddba27463e498cf25b20f54a8c2376655383a743fe039b8eb228e89139b549c8")
+	want, err := hex.DecodeString("0003000429de07305982abd4fd264f78a1caf31c456e97c0e9123b648db6df08315a83acd5fe275079a2cbf41d4600000006ba26518b0684772e31a16eef076095abe41d10e6f72d20ddba27463e498cf25b20f54a6645800420d80bab2c0fcb8b585751ab239f4261")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +54,28 @@ func TestMode7ProducerSyntheticControl(t *testing.T) {
 	if string(got) != string(want) {
 		t.Fatalf("mode-7 request = %x, want %x", got, want)
 	}
-	if len(got) != mode7PrefixBytes+35+trailerResultBytes {
+	if len(got) != len(producer.prefix)+35+trailerResultBytes {
 		t.Fatalf("mode-7 request has %d bytes", len(got))
+	}
+}
+
+func TestBuildIOS16Mode7Prefix(t *testing.T) {
+	variable := make([]byte, 27)
+	for index := range variable {
+		variable[index] = byte(19*index + 3)
+	}
+	prefix, err := buildIOS16Mode7Prefix(variable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prefix) != len(variable)+9 || prefix[4] != byte(len(variable)) {
+		t.Fatalf("mode-7 prefix has invalid geometry: %x", prefix)
+	}
+	if string(prefix[5:5+len(variable)]) != string(variable) {
+		t.Fatal("mode-7 prefix did not preserve variable source")
+	}
+	if binary.BigEndian.Uint32(prefix[len(prefix)-4:]) != 6 {
+		t.Fatalf("mode-7 prefix suffix = %x", prefix[len(prefix)-4:])
 	}
 }
 
