@@ -164,7 +164,6 @@ func TestProduceEntropyIOS16Mode7SyntheticControl(t *testing.T) {
 			input.words.words[word][index] = byte(29*word + 31*index + 11)
 		}
 	}
-	input.payloadState.lead = 0x23
 	for index := range input.payloadState.stateHead {
 		input.payloadState.stateHead[index] = byte(47*index + 23)
 	}

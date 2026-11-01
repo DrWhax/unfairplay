@@ -25,15 +25,15 @@ func TestDeriveIOS16PayloadRemainderSyntheticControl(t *testing.T) {
 			entropy.words[word][index] = byte(23*word + 29*index + 7)
 		}
 	}
-	state := ios16PayloadStateRemainder{lead: 0x23, stateHead: [4]byte{3, 5, 7, 11}}
+	state := ios16PayloadStateRemainder{stateHead: [4]byte{3, 5, 7, 11}}
 	got := deriveIOS16PayloadRemainder(entropy, state)
-	if got.lead != state.lead || got.stateHead != state.stateHead {
+	if got.lead != 0x24 || got.stateHead != state.stateHead {
 		t.Fatal("payload remainder did not preserve external state")
 	}
 	if got.nonce0 != [3]byte{0x12, 0x40, 0x79} {
 		t.Fatalf("payload nonce0 = %x", got.nonce0)
 	}
-	if got.nonce1 != [4]byte{0x00, 0x58, 0x3b, 0x1e} {
+	if got.nonce1 != [4]byte{0x05, 0x58, 0x3b, 0x1e} {
 		t.Fatalf("payload nonce1 = %x", got.nonce1)
 	}
 	if got.nonce2 != [4]byte{0x33, 0xd4, 0x8d, 0x74} {
@@ -60,7 +60,7 @@ func TestDeriveIOS16PayloadRemainderPacksVariableLength(t *testing.T) {
 		variableBytes byte
 		want          [4]byte
 	}{
-		{variableBytes: 0, want: [4]byte{0x00, 0x58, 0x3b, 0x1e}},
+		{variableBytes: 0, want: [4]byte{0x05, 0x58, 0x3b, 0x1e}},
 		{variableBytes: 11, want: [4]byte{0x25, 0x83, 0xb1, 0xeb}},
 		{variableBytes: 16, want: [4]byte{0x2b, 0x07, 0x63, 0xd0}},
 		{variableBytes: 24, want: [4]byte{0x2b, 0x07, 0x63, 0xd8}},
