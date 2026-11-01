@@ -148,6 +148,25 @@ func TestIOS16ContextStreamHeadSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestAssembleIOS16ContextStreamSyntheticControl(t *testing.T) {
+	source := make([]byte, 67)
+	for index := range source {
+		source[index] = byte(29*index + 11)
+	}
+	stream, err := assembleIOS16ContextStream(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := hex.DecodeString("d9fb0b4bbb5421bbaf6c9aba53aeb560d73fa71248efce61c7591c8f043834e0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(stream[:])
+	if string(digest[:]) != string(want) {
+		t.Fatalf("assembled context stream SHA-256 = %x, want %x", digest, want)
+	}
+}
+
 func TestIOS16ContextStreamHeadRejectsEmptySource(t *testing.T) {
 	if _, err := deriveIOS16ContextStreamHead(nil); err == nil {
 		t.Fatal("empty context stream source was accepted")
