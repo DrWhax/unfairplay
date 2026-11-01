@@ -33,6 +33,41 @@ type ios16PayloadMaterial struct {
 	tailWords     [7][4]byte
 }
 
+type ios16PayloadRemainder struct {
+	lead      byte
+	nonce0    [3]byte
+	nonce1    [4]byte
+	nonce2    [4]byte
+	stateHead [4]byte
+	tailWords [7][4]byte
+}
+
+func deriveIOS16PayloadMaterial(
+	entropy ios16RetainedEntropy,
+	variableBytes int,
+	remainder ios16PayloadRemainder,
+) (ios16PayloadMaterial, state16Block, error) {
+	const overwriteVariableOffset = 68 - 62
+	var material ios16PayloadMaterial
+	var tag state16Block
+	if variableBytes < 0 || variableBytes > len(entropy.overwrite)-overwriteVariableOffset {
+		return material, tag, fmt.Errorf("AirFair payload variable state has invalid length %d", variableBytes)
+	}
+	material.lead = remainder.lead
+	material.nonce0 = remainder.nonce0
+	copy(material.head[:], entropy.primary[62:66])
+	material.nonce1 = remainder.nonce1
+	material.variableState = append([]byte(nil), entropy.overwrite[overwriteVariableOffset:overwriteVariableOffset+variableBytes]...)
+	material.nonce2 = remainder.nonce2
+	copy(material.state[:4], remainder.stateHead[:])
+	stateTailOffset := 144 + int(entropy.primary[144])%96
+	copy(material.state[4:], entropy.primary[stateTailOffset:stateTailOffset+48])
+	material.tailWords = remainder.tailWords
+	tagOffset := int(entropy.primary[0]) % 111
+	copy(tag[:], entropy.primary[tagOffset:tagOffset+len(tag)])
+	return material, tag, nil
+}
+
 func buildIOS16Payload(material ios16PayloadMaterial) ([]byte, error) {
 	if len(material.variableState) > maximumTransportEnvelopeBytes-ios16PayloadFixedBytes {
 		return nil, fmt.Errorf("AirFair payload variable state has invalid length %d", len(material.variableState))

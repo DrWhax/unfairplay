@@ -75,3 +75,56 @@ func TestBuildIOS16PayloadRejectsOversizedVariableState(t *testing.T) {
 		t.Fatal("oversized AirFair variable state accepted")
 	}
 }
+
+func TestDeriveIOS16PayloadMaterialSyntheticControl(t *testing.T) {
+	var entropy ios16RetainedEntropy
+	for index := range entropy.primary {
+		entropy.primary[index] = byte(17*index + 3)
+	}
+	for index := range entropy.overwrite {
+		entropy.overwrite[index] = byte(19*index + 5)
+	}
+	var remainder ios16PayloadRemainder
+	remainder.lead = 0x23
+	for index := range remainder.nonce0 {
+		remainder.nonce0[index] = byte(23*index + 7)
+	}
+	for index := range remainder.nonce1 {
+		remainder.nonce1[index] = byte(29*index + 11)
+		remainder.nonce2[index] = byte(31*index + 13)
+		remainder.stateHead[index] = byte(37*index + 17)
+	}
+	for word := range remainder.tailWords {
+		for index := range remainder.tailWords[word] {
+			remainder.tailWords[word][index] = byte(41*word + 43*index + 19)
+		}
+	}
+	material, tag, err := deriveIOS16PayloadMaterial(entropy, 16, remainder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(material.head[:]) != string(entropy.primary[62:66]) {
+		t.Fatal("AirFair payload head did not come from primary entropy")
+	}
+	if string(material.variableState) != string(entropy.overwrite[6:22]) {
+		t.Fatal("AirFair payload variable state did not come from overwrite entropy")
+	}
+	stateTailOffset := 144 + int(entropy.primary[144])%96
+	if string(material.state[4:]) != string(entropy.primary[stateTailOffset:stateTailOffset+48]) {
+		t.Fatal("AirFair payload state tail did not come from primary entropy")
+	}
+	tagOffset := int(entropy.primary[0]) % 111
+	if string(tag[:]) != string(entropy.primary[tagOffset:tagOffset+len(tag)]) {
+		t.Fatal("AirFair payload tag did not come from primary entropy")
+	}
+	material.variableState[0] ^= 0xff
+	if material.variableState[0] == entropy.overwrite[6] {
+		t.Fatal("AirFair payload variable state aliases retained entropy")
+	}
+}
+
+func TestDeriveIOS16PayloadMaterialRejectsInvalidLength(t *testing.T) {
+	if _, _, err := deriveIOS16PayloadMaterial(ios16RetainedEntropy{}, 39, ios16PayloadRemainder{}); err == nil {
+		t.Fatal("oversized retained variable state accepted")
+	}
+}
