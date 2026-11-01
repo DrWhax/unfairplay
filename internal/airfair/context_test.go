@@ -263,6 +263,33 @@ func TestBuildIOS16ContextSourceRejectsUnsupportedLengths(t *testing.T) {
 	}
 }
 
+func TestBuildIOS16CyclicSourceSyntheticControl(t *testing.T) {
+	variable := make([]byte, 41)
+	for index := range variable {
+		variable[index] = byte(17*index + 9)
+	}
+	want, err := hex.DecodeString("a862cca76bffd4b73cc05e8a0bac49adb773acb859f4fcd40c7ef5969836a1da2b1240a59ba0949bcf6ba47518a40d88fc5cb60588d2eb144f4f6dedfa41caa73ae894e1b1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := buildIOS16CyclicSource(variable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("cyclic context source = %x, want %x", got, want)
+	}
+	if _, err := deriveIOS16ContextDigestFromVariableSource(variable); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBuildIOS16CyclicSourceRejectsOversizedVariableSource(t *testing.T) {
+	if _, err := buildIOS16CyclicSource(make([]byte, ios16ContextMessageBytes-28+1)); err == nil {
+		t.Fatal("oversized variable context source was accepted")
+	}
+}
+
 func TestIOS16ContextStreamHeadRejectsEmptySource(t *testing.T) {
 	if _, err := deriveIOS16ContextStreamHead(nil); err == nil {
 		t.Fatal("empty context stream source was accepted")

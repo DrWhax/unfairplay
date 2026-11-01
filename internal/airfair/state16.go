@@ -158,3 +158,11 @@ func deriveIOS16TrailerMessageFromCyclicSource(cyclicSource []byte) (trailerMD5M
 	model := ios16TrailerMessageModel()
 	return model.derive(contextState)
 }
+
+func deriveIOS16TrailerMessageFromVariableSource(variable []byte) (trailerMD5Message, error) {
+	cyclicSource, err := buildIOS16CyclicSource(variable)
+	if err != nil {
+		return trailerMD5Message{}, err
+	}
+	return deriveIOS16TrailerMessageFromCyclicSource(cyclicSource)
+}

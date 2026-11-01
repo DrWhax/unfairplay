@@ -108,6 +108,14 @@ var ios16ContextSourceTemplate = ios16ContextSource{
 	0x60, 0x51, 0xfc, 0xe2, 0xbf, 0xb8, 0xb1,
 }
 
+// ios16CyclicSourceHead is the fixed 20-byte replacement written at RVA
+// 0xb84ff8 before the variable overlay and header mixer.
+var ios16CyclicSourceHead = [20]byte{
+	0xdf, 0x15, 0xb7, 0xdc, 0x14, 0x80, 0x57, 0x34,
+	0xbb, 0x47, 0xd5, 0x01, 0x84, 0x23, 0xda, 0x3e,
+	0x20, 0xe4, 0x37, 0x23,
+}
+
 type contextDigestModel struct {
 	compressor contextCompressor
 	initial    state16Block
@@ -312,12 +320,52 @@ func buildIOS16ContextSource(cyclicSource []byte) (ios16ContextSource, error) {
 	return source, nil
 }
 
+// buildIOS16CyclicSource overlays the variable retained-context material on
+// the build template and applies the recovered 28-byte header mixer. Native
+// execution places the variable bytes at offset 20 and reports a cyclic source
+// length of 28 plus the variable length.
+func buildIOS16CyclicSource(variable []byte) ([]byte, error) {
+	const headerBytes = 28
+	if len(variable) > ios16ContextMessageBytes-headerBytes {
+		return nil, fmt.Errorf("AirFair variable context source has %d bytes, want at most %d", len(variable), ios16ContextMessageBytes-headerBytes)
+	}
+	state := ios16ContextSourceTemplate
+	copy(state[:20], ios16CyclicSourceHead[:])
+	for index, value := range variable {
+		state[20+index] ^= value
+	}
+	word := uint32(0x0af02fea)
+	for step := 0; step < headerBytes; step++ {
+		mixed := word << 1
+		mixed = (mixed + 0x58) & 0x4c
+		mixed = (word - mixed + 0x12) ^ 0xe7
+		tail := uint32(0xb0eaf876) + word
+		destination := word + 0xf50fd016
+		mixed += tail
+		maskedDouble := (mixed << 1) & 0x68
+		mixed = (mixed - maskedDouble + 0x34) ^ uint32(state[destination]) ^ 0x34
+		state[destination] = byte(mixed)
+		word++
+	}
+	result := make([]byte, headerBytes+len(variable))
+	copy(result, state[:len(result)])
+	return result, nil
+}
+
 func deriveIOS16ContextDigestFromCyclicSource(cyclicSource []byte) (state16Block, error) {
 	source, err := buildIOS16ContextSource(cyclicSource)
 	if err != nil {
 		return state16Block{}, err
 	}
 	return deriveIOS16ContextDigestFromSource(source), nil
+}
+
+func deriveIOS16ContextDigestFromVariableSource(variable []byte) (state16Block, error) {
+	cyclicSource, err := buildIOS16CyclicSource(variable)
+	if err != nil {
+		return state16Block{}, err
+	}
+	return deriveIOS16ContextDigestFromCyclicSource(cyclicSource)
 }
 
 // mixIOS16ContextPrefixFinal is the final in-place permutation used to produce
