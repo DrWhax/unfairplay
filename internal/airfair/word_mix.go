@@ -5,8 +5,6 @@ import (
 	"math/bits"
 )
 
-type ios16PayloadEpoch [4]byte
-
 func packIOS16PayloadEntropyWord(word [4]byte, suffix uint32) [4]byte {
 	width := bits.Len32(suffix)
 	payloadBits := 27 - width

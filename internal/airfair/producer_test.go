@@ -164,9 +164,7 @@ func TestProduceEntropyIOS16Mode7SyntheticControl(t *testing.T) {
 			input.words.words[word][index] = byte(29*word + 31*index + 11)
 		}
 	}
-	for index := range input.epoch {
-		input.epoch[index] = byte(47*index + 23)
-	}
+	input.epochCounter = 0x12345678
 	request, err := produceEntropyIOS16Mode7(input)
 	if err != nil {
 		t.Fatal(err)

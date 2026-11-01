@@ -2,11 +2,13 @@ package airfair
 
 import (
 	"bytes"
+	"encoding/binary"
+	"io"
 	"testing"
 )
 
 func syntheticIOS16EntropyBytes() []byte {
-	result := make([]byte, 0, len(ios16RetainedEntropy{}.primary)+len(ios16RetainedEntropy{}.overwrite)+ios16PrefixPoolBytes+4*ios16PayloadEntropyWords+32)
+	result := make([]byte, 0, len(ios16RetainedEntropy{}.primary)+len(ios16RetainedEntropy{}.overwrite)+ios16PrefixPoolBytes+4*ios16PayloadEntropyWords+128)
 	for index := 0; len(result) < cap(result); index++ {
 		if index%17 == 0 {
 			result = append(result, 0)
@@ -40,24 +42,28 @@ func TestGenerateIOS16SemanticEntropyRejectsZeroBytes(t *testing.T) {
 
 func TestProduceRandomIOS16Mode7MatchesTypedEntropy(t *testing.T) {
 	data := syntheticIOS16EntropyBytes()
-	epochState := [4]byte{3, 5, 7, 11}
-	retained, words, err := generateIOS16SemanticEntropy(bytes.NewReader(data))
+	reader := bytes.NewReader(data)
+	var counterBytes [4]byte
+	if _, err := io.ReadFull(reader, counterBytes[:]); err != nil {
+		t.Fatal(err)
+	}
+	counter := ios16PayloadEpochCounter(binary.LittleEndian.Uint32(counterBytes[:]))
+	retained, words, err := generateIOS16SemanticEntropy(reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want, err := produceEntropyIOS16Mode7(ios16EntropyMode7Input{
-		selector: 110103,
-		retained: retained,
-		words:    words,
-		epoch:    ios16PayloadEpoch(epochState),
+		selector:     110103,
+		retained:     retained,
+		words:        words,
+		epochCounter: counter,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := produceRandomIOS16Mode7(ios16RandomMode7Input{
-		selector:   110103,
-		random:     bytes.NewReader(data),
-		epochState: epochState,
+		selector: 110103,
+		random:   bytes.NewReader(data),
 	})
 	if err != nil {
 		t.Fatal(err)
