@@ -8,13 +8,15 @@ import (
 const contextBlockBytes = 64
 
 const (
-	ios16ContextBlockCount   = 5
-	ios16ContextMessageBytes = 255
+	ios16ContextBlockCount        = 5
+	ios16ContextMessageBytes      = 255
+	ios16ContextPrefixStreamBytes = 447
 )
 
 type contextBlock [contextBlockBytes]byte
 type ios16ContextBlocks [ios16ContextBlockCount]contextBlock
 type ios16ContextMessage [ios16ContextMessageBytes]byte
+type ios16ContextPrefixStream [ios16ContextPrefixStreamBytes]byte
 
 type contextDigestModel struct {
 	compressor contextCompressor
@@ -108,6 +110,23 @@ func mixIOS16ContextPrefixFinal(state state16Block) state16Block {
 			bits.RotateLeft8(state[(index+15)&15]^0x79, 5)
 	}
 	return state
+}
+
+func foldIOS16ContextPrefix(state state16Block, stream []byte) state16Block {
+	for index, value := range stream {
+		state[index&15] ^= value ^ 0x79
+	}
+	return state
+}
+
+func deriveIOS16ContextPrefix(seed state16Block, stream ios16ContextPrefixStream) state16Block {
+	// Native execution folds the two 64-byte tails first, followed by the
+	// 319-byte head. XOR makes the segment order immaterial, but each segment
+	// deliberately resets its lane index.
+	state := foldIOS16ContextPrefix(seed, stream[319:383])
+	state = foldIOS16ContextPrefix(state, stream[383:447])
+	state = foldIOS16ContextPrefix(state, stream[:319])
+	return mixIOS16ContextPrefixFinal(state)
 }
 
 func (compressor *contextCompressor) compress(initial state16Block, block contextBlock) state16Block {

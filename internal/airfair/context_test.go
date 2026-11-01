@@ -96,3 +96,22 @@ func TestMixIOS16ContextPrefixFinalSyntheticControl(t *testing.T) {
 		t.Fatalf("mixed context prefix = %x, want %x", got, want)
 	}
 }
+
+func TestDeriveIOS16ContextPrefixSyntheticControl(t *testing.T) {
+	var seed state16Block
+	for index := range seed {
+		seed[index] = byte(13*index + 5)
+	}
+	var stream ios16ContextPrefixStream
+	for index := range stream {
+		stream[index] = byte(17*index + 7)
+	}
+	want, err := hex.DecodeString("f6c089f1b87bcf43c74a3aa84a827654")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := deriveIOS16ContextPrefix(seed, stream)
+	if string(got[:]) != string(want) {
+		t.Fatalf("context prefix = %x, want %x", got, want)
+	}
+}
