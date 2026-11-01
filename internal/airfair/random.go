@@ -79,8 +79,6 @@ func produceRandomIOS16Mode7(input ios16RandomMode7Input) ([]byte, error) {
 		selector: input.selector,
 		retained: retained,
 		words:    words,
-		payloadState: ios16PayloadStateRemainder{
-			stateHead: input.epochState,
-		},
+		epoch:    ios16PayloadEpoch(input.epochState),
 	})
 }

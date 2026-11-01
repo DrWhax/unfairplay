@@ -49,9 +49,7 @@ func TestProduceRandomIOS16Mode7MatchesTypedEntropy(t *testing.T) {
 		selector: 110103,
 		retained: retained,
 		words:    words,
-		payloadState: ios16PayloadStateRemainder{
-			stateHead: epochState,
-		},
+		epoch:    ios16PayloadEpoch(epochState),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -5,9 +5,7 @@ import (
 	"math/bits"
 )
 
-type ios16PayloadStateRemainder struct {
-	stateHead [4]byte
-}
+type ios16PayloadEpoch [4]byte
 
 func packIOS16PayloadEntropyWord(word [4]byte, suffix uint32) [4]byte {
 	width := bits.Len32(suffix)
@@ -24,10 +22,10 @@ func packIOS16PayloadEntropyWord(word [4]byte, suffix uint32) [4]byte {
 
 func deriveIOS16PayloadRemainder(
 	entropy ios16WordEntropy,
-	state ios16PayloadStateRemainder,
+	epoch ios16PayloadEpoch,
 ) ios16PayloadRemainder {
 	var result ios16PayloadRemainder
-	result.stateHead = state.stateHead
+	result.stateHead = [4]byte(epoch)
 
 	packed := packIOS16PayloadEntropyWord(entropy.words[0], 9)
 	result.lead = packed[0]
