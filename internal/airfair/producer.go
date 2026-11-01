@@ -47,6 +47,27 @@ type ios16StructuredMode7Input struct {
 	tag      state16Block
 }
 
+type ios16EntropyMode7Input struct {
+	selector uint32
+	retained ios16RetainedEntropy
+	words    ios16WordEntropy
+	payload  ios16PayloadRemainder
+}
+
+func produceEntropyIOS16Mode7(input ios16EntropyMode7Input) ([]byte, error) {
+	selections := deriveIOS16WordSelections(input.words)
+	payload, tag, err := deriveIOS16PayloadMaterial(input.retained, selections.payloadVariableBytes, input.payload)
+	if err != nil {
+		return nil, err
+	}
+	return produceStructuredIOS16Mode7(ios16StructuredMode7Input{
+		selector: input.selector,
+		variable: selections.prefixVariable,
+		payload:  payload,
+		tag:      tag,
+	})
+}
+
 func produceStructuredIOS16Mode7(input ios16StructuredMode7Input) ([]byte, error) {
 	payload, err := buildIOS16Payload(input.payload)
 	if err != nil {

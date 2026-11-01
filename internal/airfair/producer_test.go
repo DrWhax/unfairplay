@@ -145,6 +145,49 @@ func TestProduceStructuredIOS16Mode7SyntheticControl(t *testing.T) {
 	}
 }
 
+func TestProduceEntropyIOS16Mode7SyntheticControl(t *testing.T) {
+	var input ios16EntropyMode7Input
+	input.selector = 110103
+	for index := range input.retained.primary {
+		input.retained.primary[index] = byte(17*index + 3)
+	}
+	for index := range input.retained.overwrite {
+		input.retained.overwrite[index] = byte(19*index + 5)
+	}
+	for index := range input.words.pool {
+		input.words.pool[index] = byte(23*index + 7)
+	}
+	input.words.pool[0] = 98
+	input.words.pool[1] = 24
+	for word := range input.words.words {
+		for index := range input.words.words[word] {
+			input.words.words[word][index] = byte(29*word + 31*index + 11)
+		}
+	}
+	input.payload.lead = 0x23
+	for index := range input.payload.nonce0 {
+		input.payload.nonce0[index] = byte(37*index + 13)
+	}
+	for index := range input.payload.nonce1 {
+		input.payload.nonce1[index] = byte(41*index + 17)
+		input.payload.nonce2[index] = byte(43*index + 19)
+		input.payload.stateHead[index] = byte(47*index + 23)
+	}
+	for word := range input.payload.tailWords {
+		for index := range input.payload.tailWords[word] {
+			input.payload.tailWords[word][index] = byte(53*word + 59*index + 29)
+		}
+	}
+	request, err := produceEntropyIOS16Mode7(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selections := deriveIOS16WordSelections(input.words)
+	if string(request[5:5+len(selections.prefixVariable)]) != string(selections.prefixVariable) {
+		t.Fatal("entropy mode-7 request did not preserve its derived prefix variable")
+	}
+}
+
 func TestMode7ProducerRejectsWrongHeader(t *testing.T) {
 	producer := syntheticMode7Producer()
 	producer.prefix[1] ^= 1
