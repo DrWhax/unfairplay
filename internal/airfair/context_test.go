@@ -83,6 +83,23 @@ func TestIOS16ContextMessageSyntheticControl(t *testing.T) {
 	}
 }
 
+func TestEncodeIOS16ContextSourceSyntheticControl(t *testing.T) {
+	var source ios16ContextSource
+	for index := range source {
+		source[index] = byte(37*index + 19)
+	}
+	message := encodeIOS16ContextSource(source)
+	for index, value := range message {
+		if want := source[index] ^ 0x79; value != want {
+			t.Fatalf("encoded context byte %d = %x, want %x", index, value, want)
+		}
+	}
+	model := ios16ContextDigestModel()
+	if got, want := deriveIOS16ContextDigestFromSource(source), model.deriveMessage(message); got != want {
+		t.Fatalf("source digest = %x, direct message digest = %x", got, want)
+	}
+}
+
 func TestIOS16ContextSeedSyntheticControl(t *testing.T) {
 	input := ios16ContextSeedInputs{
 		firstPass: [16]uint32{

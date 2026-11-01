@@ -18,6 +18,7 @@ const (
 
 type contextBlock [contextBlockBytes]byte
 type ios16ContextBlocks [ios16ContextBlockCount]contextBlock
+type ios16ContextSource [ios16ContextMessageBytes]byte
 type ios16ContextMessage [ios16ContextMessageBytes]byte
 type ios16ContextStreamHead [ios16ContextStreamHeadBytes]byte
 type ios16ContextPrefixStream [ios16ContextPrefixStreamBytes]byte
@@ -149,6 +150,22 @@ func ios16ContextBlocksFromMessage(message ios16ContextMessage) ios16ContextBloc
 
 func (model *contextDigestModel) deriveMessage(message ios16ContextMessage) state16Block {
 	return model.derive(ios16ContextBlocksFromMessage(message))
+}
+
+// encodeIOS16ContextSource is the final source-to-compressor encoding. Native
+// execution applies the same 0x79 whitening byte to all 255 source bytes before
+// splitting them into the five recovered compressor blocks.
+func encodeIOS16ContextSource(source ios16ContextSource) ios16ContextMessage {
+	var message ios16ContextMessage
+	for index, value := range source {
+		message[index] = value ^ 0x79
+	}
+	return message
+}
+
+func deriveIOS16ContextDigestFromSource(source ios16ContextSource) state16Block {
+	model := ios16ContextDigestModel()
+	return model.deriveMessage(encodeIOS16ContextSource(source))
 }
 
 // mixIOS16ContextSeedByte is the exact low-byte result of the native 32-bit
