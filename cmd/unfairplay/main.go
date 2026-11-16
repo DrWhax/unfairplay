@@ -62,7 +62,7 @@ func newRootCommand() *cobra.Command {
 		SilenceErrors: true,
 		Version:       executableVersion(),
 	}
-	root.AddCommand(newSetupCommand(), newCollectCommand(), newRecoverCommand(), newDecryptCommand(), newConvertIPAMacOSCommand(), newVerifyCommand(), newDoctorCommand())
+	root.AddCommand(newSetupCommand(), newExportEnrollmentCommand(), newCollectCommand(), newRecoverCommand(), newDecryptCommand(), newConvertIPAMacOSCommand(), newVerifyCommand(), newDoctorCommand())
 	return root
 }
 
@@ -236,22 +236,9 @@ func recoverEnrollmentResult(ctx context.Context, options recoverOptions) (enrol
 		return outcome, fmt.Errorf("recovered SINF selector does not match capture manifest")
 	}
 	defer clear(recovered.EnrollmentModel)
-	candidate := filepath.Join(options.Output, "fairplay-enrollment.candidate.bin")
-	if err := writePrivateFile(candidate, recovered.EnrollmentModel); err != nil {
-		return outcome, err
-	}
 	ipa := filepath.Join(options.Capture, filepath.FromSlash(manifest.IPA.Path))
-	decrypted := filepath.Join(options.Output, "App.decrypted.ipa")
-	decryptionReport := filepath.Join(options.Output, "App.decrypted.json")
-	fmt.Fprintf(os.Stderr, "recovery build=%s profile=%s phase=validate-ipa\n", executableVersion(), selectedProfile)
-	result, err := fairplay.DecryptIPA(fairplay.DecryptOptions{
-		InputPath: ipa, OutputPath: decrypted, ReportPath: decryptionReport, ModelPath: candidate,
-	})
+	enrollment, result, err := validateRecoveredEnrollment(ctx, recovered.EnrollmentModel, ipa, options.Output, selectedProfile)
 	if err != nil {
-		return outcome, fmt.Errorf("validate recovered enrollment: %w", err)
-	}
-	enrollment := filepath.Join(options.Output, "fairplay-enrollment.bin")
-	if err := os.Rename(candidate, enrollment); err != nil {
 		return outcome, err
 	}
 	summary := map[string]any{
@@ -261,7 +248,7 @@ func recoverEnrollmentResult(ctx context.Context, options recoverOptions) (enrol
 		"evaluator_profile":           "typed-current-enrollment",
 		"portable_semantic_evaluator": true,
 		"canonical_contract":          canonical.Contract, "canonical_input_sha256": canonical.FingerprintSHA256,
-		"enrollment_model": enrollment, "decrypted_ipa": decrypted,
+		"enrollment_model": enrollment, "decrypted_ipa": result.OutputPath,
 		"decrypted_ipa_sha256": result.OutputSHA256, "encrypted_images": result.EncryptedImages,
 		"decrypted_pages": result.DecryptedPages, "input_profile": selectedProfile,
 		"plaintext_verified":  result.PlaintextVerified,

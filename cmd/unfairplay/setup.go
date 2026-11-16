@@ -22,6 +22,7 @@ const modelDirectoryEnvironment = "UNFAIRPLAY_MODEL_DIR"
 
 type setupOptions struct {
 	AppPath, IPAPath, ModelDirectory, HardwareInterface string
+	EnrollmentPath                                      string
 	KeepWork                                            bool
 }
 
@@ -184,6 +185,9 @@ func installEnrollmentModel(directory, selector string, model []byte) (string, s
 }
 
 func setupEnrollment(ctx context.Context, options setupOptions) error {
+	if options.IPAPath == "" || (options.AppPath == "") == (options.EnrollmentPath == "") {
+		return fmt.Errorf("setup requires --ipa and exactly one of --app or --enrollment")
+	}
 	work, err := os.MkdirTemp("", "unfairplay-setup-*")
 	if err != nil {
 		return err
@@ -201,18 +205,22 @@ func setupEnrollment(ctx context.Context, options setupOptions) error {
 	} else {
 		defer func() { _ = restoreInvokingUserTree(work) }()
 	}
-	capture := filepath.Join(work, "capture")
-	manifest, err := fairplay.CollectEnrollment(fairplay.EnrollmentCollectOptions{
-		AppPath: options.AppPath, IPAPath: options.IPAPath, OutputPath: capture,
-		HardwareInterface: options.HardwareInterface,
-	})
-	if err != nil {
-		return err
+	var recovered enrollmentRecoveryOutcome
+	var selector string
+	if options.EnrollmentPath != "" {
+		recovered, selector, err = recoverSnapshotEnrollment(ctx, options.EnrollmentPath, options.IPAPath, work)
+	} else {
+		capture := filepath.Join(work, "capture")
+		var manifest fairplay.EnrollmentCaptureManifest
+		manifest, err = fairplay.CollectEnrollment(fairplay.EnrollmentCollectOptions{
+			AppPath: options.AppPath, IPAPath: options.IPAPath, OutputPath: capture,
+			HardwareInterface: options.HardwareInterface,
+		})
+		if err == nil {
+			selector = manifest.App.SelectorID
+			recovered, err = recoverEnrollmentResult(ctx, recoverOptions{Capture: capture, Output: filepath.Join(work, "recovery")})
+		}
 	}
-	recoveryDirectory := filepath.Join(work, "recovery")
-	recovered, err := recoverEnrollmentResult(ctx, recoverOptions{
-		Capture: capture, Output: recoveryDirectory,
-	})
 	if err != nil {
 		return err
 	}
@@ -228,7 +236,7 @@ func setupEnrollment(ctx context.Context, options setupOptions) error {
 			return err
 		}
 	}
-	modelPath, modelSHA256, reused, err := installEnrollmentModel(modelDirectory, manifest.App.SelectorID, model)
+	modelPath, modelSHA256, reused, err := installEnrollmentModel(modelDirectory, selector, model)
 	if err != nil {
 		return err
 	}
@@ -242,11 +250,12 @@ func setupEnrollment(ctx context.Context, options setupOptions) error {
 	}
 	summary := map[string]any{
 		"schema": "unfairplay-setup-v1", "success": true,
-		"selector": manifest.App.SelectorID, "model": modelPath,
+		"selector": selector, "model": modelPath,
 		"model_directory": modelDirectory, "model_sha256": modelSHA256, "model_reused": reused,
 		"decrypted_ipa_sha256": recovered.Summary["decrypted_ipa_sha256"],
 		"encrypted_images":     recovered.Summary["encrypted_images"], "decrypted_pages": recovered.Summary["decrypted_pages"],
-		"warning": "The saved enrollment model is private and can decrypt personalized IPAs for this enrollment.",
+		"plaintext_verified": recovered.Summary["plaintext_verified"],
+		"warning":            "The saved enrollment model is private and can decrypt personalized IPAs for this enrollment.",
 	}
 	if options.KeepWork {
 		summary["work_directory"] = work
@@ -258,18 +267,24 @@ func newSetupCommand() *cobra.Command {
 	var options setupOptions
 	command := &cobra.Command{
 		Use:   "setup",
-		Short: "Set up reusable IPA decryption from one installed app",
+		Short: "Set up reusable IPA decryption from an installed app or enrollment snapshot",
+		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
+			if options.EnrollmentPath != "" && command.Flags().Changed("interface") {
+				return fmt.Errorf("--interface is only used with --app")
+			}
 			return setupEnrollment(command.Context(), options)
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&options.AppPath, "app", "", "Native Mac App Store-installed .app path")
+	flags.StringVar(&options.EnrollmentPath, "enrollment", "", "Private enrollment snapshot exported from an enrolled Mac")
 	flags.StringVar(&options.IPAPath, "ipa", "", "Matching personalized encrypted IPA")
 	flags.StringVar(&options.ModelDirectory, "model-dir", "", "Private model directory (defaults to the user configuration directory)")
 	flags.StringVar(&options.HardwareInterface, "interface", "en0", "Built-in IORegistry network interface")
 	flags.BoolVar(&options.KeepWork, "keep-work", false, "Keep the private capture and validation files")
-	_ = command.MarkFlagRequired("app")
+	command.MarkFlagsMutuallyExclusive("app", "enrollment")
+	command.MarkFlagsOneRequired("app", "enrollment")
 	_ = command.MarkFlagRequired("ipa")
 	return command
 }
