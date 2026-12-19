@@ -9,5 +9,11 @@ notices.
 The macOS SINF conversion code was adapted from the MIT-licensed macOSFairFree
 project by Josh Daneshrad. See LICENSE-MACOSFAIRFREE.txt.
 
+The experimental 3uTools AirFair sync tool was adapted from the MIT-licensed
+3uFPSync project by khanhduytran0. See LICENSE-3UFPSYNC.txt.
+
+The native iOS device transport uses the MIT-licensed go-ios module by Daniel
+Paulus and contributors. See LICENSE-GO-IOS.txt.
+
 Apple, FairPlay, macOS, iOS, and App Store are trademarks of Apple Inc. This
 project is independent and is not affiliated with or endorsed by Apple.

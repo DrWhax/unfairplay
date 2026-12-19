@@ -177,6 +177,20 @@ sudo ./unfairplay collect --app /Applications/App.app --ipa App.ipa --output App
 ./unfairplay recover --capture App.capture --output App.recovery
 ```
 
+### Experimental 3uTools AirFair sync
+
+The Go CLI includes an opt-in adaptation of 3uFPSync. It uses the device's
+natural legacy AirFair request/signature flow and 3u's third-party registration
+service. It requires explicit acknowledgement before transmitting device-bound
+FairPlay data. No IPA or credential is bundled.
+
+```sh
+./unfairplay sync-3u --acknowledge-third-party --udid DEVICE_UDID
+```
+
+See [the 3uFPSync integration guide](docs/3ufpsync.md) for privacy boundaries,
+private diagnostics, optional IPA installation, and validation scope.
+
 ## FAQ
 
 ### What is an enrollment?

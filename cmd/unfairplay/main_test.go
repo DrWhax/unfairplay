@@ -11,10 +11,19 @@ import (
 
 func TestCommandsAreRegistered(t *testing.T) {
 	root := newRootCommand()
-	for _, name := range []string{"setup", "export-enrollment", "collect", "recover", "decrypt", "convert-ipa-macos", "verify", "doctor"} {
+	for _, name := range []string{"setup", "export-enrollment", "collect", "recover", "decrypt", "convert-ipa-macos", "verify", "doctor", "sync-3u"} {
 		command, _, err := root.Find([]string{name})
 		if err != nil || command == root || command.Name() != name {
 			t.Fatalf("command %s is not registered: %v", name, err)
+		}
+	}
+}
+
+func TestThreeUSyncFlags(t *testing.T) {
+	command := newThreeUSyncCommand()
+	for _, name := range []string{"udid", "artifact-dir", "install-ipa", "acknowledge-third-party"} {
+		if command.Flags().Lookup(name) == nil {
+			t.Fatalf("sync-3u has no --%s flag", name)
 		}
 	}
 }
