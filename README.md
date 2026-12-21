@@ -153,14 +153,18 @@ The reference IPA supplies the destination user/key selector. The credential
 must completely decode the reference license, which must be `game` content with
 `medi=128`. The credential file must have private permissions (mode 0600).
 Restoration follows the model path: it encodes the destination SINF, decodes it
-again, decrypts the restored IPA and checks its plaintext hashes. Native
-installation is a separate check. Keep these files private.
+again, decrypts the restored IPA and checks its plaintext hashes. Keep these
+files private.
 
 Controls: the credential AES key is the credential XOR `0x30`. The macOS SINF
 converter in `pkg/fairplay` uses the same relation, and its private control in
-[QA.md](QA.md) checks it. The recoverable credential path itself has only
-synthetic controls (`pkg/recoverable/credential_test.go`). No private
-recoverable-IPA or native-installation control has been run for it.
+[QA.md](QA.md) checks it. The recoverable credential path has synthetic
+controls (`pkg/recoverable/credential_test.go`) and private controls with two
+accounts, using no enrollment models. Same-account and cross-account round
+trips decrypted the source, restored the IPA for the destination and decrypted
+it again with plaintext verification. Every restored Mach-O member matched the
+original encrypted IPA byte for byte. A restored IPA was also installed and
+launched on a device.
 
 Both commands support `-h` and `--output` and refuse to overwrite files.
 Requires one source license, `game`/`itun` content with `medi=128`, and
