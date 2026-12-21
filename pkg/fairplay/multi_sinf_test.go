@@ -266,3 +266,59 @@ func TestSINFMappingRequiresExplicitManifest(t *testing.T) {
 		t.Fatalf("explicit association: %v, %v", mapping, err)
 	}
 }
+
+func TestDecryptWithInMemoryModel(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := "Payload/Test.app/Test"
+	fixture := syntheticCurrentSINFFixture(t, 42, 7, 88, [16]byte{1, 2, 3})
+	blob, supf, plain := multiSINFImage(t, fixture.logical, 0xd503201f)
+	input := filepath.Join(directory, "App.ipa")
+	writeMultiSINFArchive(t, input, map[string][]byte{
+		mainPath: blob, adjacentSINF(mainPath): fixture.sinf,
+		"Payload/Test.app/SC_Info/Test.v5.supf": supf,
+	})
+	pack := selectorBoundModelPack(t, fixture.selector)
+	modelPath := filepath.Join(directory, "model.bin")
+	if err := os.WriteFile(modelPath, pack, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecryptIPA(DecryptOptions{
+		InputPath: input, OutputPath: filepath.Join(directory, "both.ipa"), ReportPath: filepath.Join(directory, "both.json"),
+		ModelPath: modelPath, ModelPack: pack,
+	}); err == nil {
+		t.Fatal("accepted both a model path and an in-memory model")
+	}
+	if _, err := DecryptIPA(DecryptOptions{
+		InputPath: input, OutputPath: filepath.Join(directory, "empty.ipa"), ReportPath: filepath.Join(directory, "empty.json"),
+		ModelPack: []byte{},
+	}); err == nil {
+		t.Fatal("accepted an empty in-memory model")
+	}
+	output := filepath.Join(directory, "out.ipa")
+	result, err := DecryptIPA(DecryptOptions{
+		InputPath: input, OutputPath: output, ReportPath: filepath.Join(directory, "out.json"), ModelPack: pack,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.PlaintextVerified || result.EncryptedImages != 1 || result.DecryptedPages != 1 {
+		t.Fatalf("incorrect in-memory model result: %+v", result)
+	}
+	archive, err := zip.OpenReader(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	for _, file := range archive.File {
+		if file.Name != mainPath {
+			continue
+		}
+		got, err := zipBytes(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got[pageBytes:2*pageBytes], plain) {
+			t.Fatal("in-memory model did not decrypt the page")
+		}
+	}
+}

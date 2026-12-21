@@ -40,7 +40,11 @@ type ipaInventory struct {
 
 type DecryptOptions struct {
 	InputPath, OutputPath, ReportPath, ModelPath string
-	Force                                        bool
+	// ModelPack is an in-memory enrollment model, used instead of ModelPath
+	// so derived private state never has to be staged on disk. The caller
+	// owns and clears it. ModelPath and ModelPack are mutually exclusive.
+	ModelPack []byte
+	Force     bool
 	// StripAccountData omits SC_Info license members and removes Apple ID
 	// fields from iTunesMetadata.plist in the output.
 	StripAccountData bool
@@ -451,7 +455,7 @@ func DecryptIPA(options DecryptOptions) (DecryptResult, error) {
 	for _, file := range source.File {
 		files[file.Name] = file
 	}
-	licenses, licenseReports, err := resolveIPALicenses(inventory, files, options.ModelPath)
+	licenses, licenseReports, err := resolveIPALicenses(inventory, files, options.ModelPath, options.ModelPack)
 	if err != nil {
 		return result, err
 	}

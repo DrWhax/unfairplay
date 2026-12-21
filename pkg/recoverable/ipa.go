@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-type Options struct{ InputPath, OutputPath, ModelPath string }
+type Options struct{ InputPath, OutputPath, ModelPath, CredentialPath, DestinationIPAPath string }
 type Result struct {
 	Success           bool   `json:"success"`
 	Output            string `json:"output"`
@@ -67,10 +67,29 @@ func run(o Options, encrypt bool) (Result, error) {
 	} else if !os.IsNotExist(e) {
 		return result, e
 	}
-	mp, e := SelectModel(o.ModelPath)
-	if e != nil {
+	if e = ValidateLicenseSource(o, encrypt); e != nil {
 		return result, e
 	}
+	var p []byte
+	if o.CredentialPath == "" {
+		mp, e := SelectModel(o.ModelPath)
+		if e != nil {
+			return result, e
+		}
+		if p, e = model(mp); e != nil {
+			return result, e
+		}
+	} else {
+		// The derived model stays in memory: it is never staged on disk.
+		reference, role := o.InputPath, "source"
+		if encrypt {
+			reference, role = o.DestinationIPAPath, "destination"
+		}
+		if p, e = credentialModelFromIPA(o.CredentialPath, reference, role); e != nil {
+			return result, e
+		}
+	}
+	defer clear(p)
 	tmp, e := os.MkdirTemp(filepath.Dir(o.OutputPath), ".recoverable-")
 	if e != nil {
 		return result, e
@@ -78,10 +97,10 @@ func run(o Options, encrypt bool) (Result, error) {
 	defer os.RemoveAll(tmp)
 	candidate := filepath.Join(tmp, "enhanced.ipa")
 	if encrypt {
-		e = encryptInto(o.InputPath, mp, tmp)
+		e = encryptInto(o.InputPath, p, tmp)
 		candidate = filepath.Join(tmp, "restored.ipa")
 	} else {
-		e = pack(o.InputPath, mp, candidate)
+		e = pack(o.InputPath, p, candidate)
 	}
 	if e != nil {
 		return result, e
@@ -94,6 +113,22 @@ func run(o Options, encrypt bool) (Result, error) {
 		return result, e
 	}
 	return Result{true, o.OutputPath, true}, nil
+}
+
+// ValidateLicenseSource requires exactly one license source: a model, or a
+// credential. Encryption with a credential also needs a destination IPA.
+func ValidateLicenseSource(o Options, encrypt bool) error {
+	switch {
+	case o.CredentialPath != "" && o.ModelPath != "":
+		return fmt.Errorf("use either --model or --credential, not both")
+	case o.DestinationIPAPath != "" && !encrypt:
+		return fmt.Errorf("--destination-ipa is only used by encrypt")
+	case o.DestinationIPAPath != "" && o.CredentialPath == "":
+		return fmt.Errorf("--destination-ipa requires --credential")
+	case encrypt && o.CredentialPath != "" && o.DestinationIPAPath == "":
+		return fmt.Errorf("--credential for encrypt requires --destination-ipa")
+	}
+	return nil
 }
 func Decrypt(o Options) (Result, error) { return run(o, false) }
 func Encrypt(o Options) (Result, error) { return run(o, true) }

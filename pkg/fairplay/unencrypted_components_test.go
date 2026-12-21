@@ -87,6 +87,13 @@ func TestResearchMixedContainerProtectsOnlyInertChild(t *testing.T) {
 	}
 	w.Close()
 	f.Close()
+	routes, e := UnencryptedLicenseRoutes(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(routes) != 1 || !routes["Payload/Main.app/Watch/W.app/Frameworks/F.framework/SC_Info/F.sinf"] {
+		t.Fatalf("wrong unencrypted license routes: %v", routes)
+	}
 	paths, e := UnencryptedBundles(p)
 	if e != nil {
 		t.Fatal(e)

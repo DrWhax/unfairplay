@@ -22,9 +22,19 @@ type licenseReport struct {
 
 // resolveIPALicenses resolves every executable's adjacent license before any
 // decrypted output is staged. A model directory may serve several selectors.
-func resolveIPALicenses(inventory ipaInventory, files map[string]*zip.File, modelPath string) (map[string]*ipaLicense, []licenseReport, error) {
+func resolveIPALicenses(inventory ipaInventory, files map[string]*zip.File, modelPath string, modelPack []byte) (map[string]*ipaLicense, []licenseReport, error) {
 	resolve := ResolveLogicalKey
-	if modelPath != "" {
+	if modelPath != "" && modelPack != nil {
+		return nil, nil, fmt.Errorf("provide either an enrollment model path or an in-memory model, not both")
+	}
+	if modelPack != nil {
+		if len(modelPack) == 0 {
+			return nil, nil, fmt.Errorf("empty in-memory enrollment model")
+		}
+		resolve = func(sinf []byte) (KeyMaterial, error) {
+			return ResolveLogicalKeyWithModel(sinf, modelPack)
+		}
+	} else if modelPath != "" {
 		info, err := os.Stat(modelPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("inspect FairPlay enrollment model: %w", err)
