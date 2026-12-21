@@ -126,9 +126,50 @@ The first command saves the application key and source rights in a private
 that file with SINF licenses for the destination enrollment. Omit `--model`
 to use a single saved model.
 
+If you have the matching 16-byte source account credential, you can create
+the recoverable IPA without a saved model:
+
+```sh
+./unfairplay decrypt-recoverable --input App.ipa \
+  --credential /private/path/credential.bin
+```
+
+The credential must completely decode the IPA's main license: the private
+header, every private field, the zero trailer, the rights and the content key.
+The command then uses an in-memory model equivalent to the credential and never
+writes that model to disk.
+
+For a destination account with a 16-byte credential instead of an enrollment
+model, supply an existing encrypted IPA from that account as the license
+reference:
+
+```sh
+./unfairplay encrypt --input App.decrypted-recoverable.ipa \
+  --credential /private/path/credential.bin \
+  --destination-ipa /private/path/DestinationAccountApp.ipa
+```
+
+The reference IPA supplies the destination user/key selector. The credential
+must completely decode the reference license, which must be `game` content with
+`medi=128`. The credential file must have private permissions (mode 0600).
+Restoration follows the model path: it encodes the destination SINF, decodes it
+again, decrypts the restored IPA and checks its plaintext hashes. Native
+installation is a separate check. Keep these files private.
+
+Controls: the credential AES key is the credential XOR `0x30`. The macOS SINF
+converter in `pkg/fairplay` uses the same relation, and its private control in
+[QA.md](QA.md) checks it. The recoverable credential path itself has only
+synthetic controls (`pkg/recoverable/credential_test.go`). No private
+recoverable-IPA or native-installation control has been run for it.
+
 Both commands support `-h` and `--output` and refuse to overwrite files.
-Requires one source license, v2 models, `game`/`itun` content with `medi=128`,
-and complete plaintext hash coverage. Regenerate older recovery archives.
+Requires one source license, `game`/`itun` content with `medi=128`, and
+complete plaintext hash coverage. Identical license replicas are accepted only
+at routes declared by the main `SC_Info/Manifest.plist` beside encrypted
+components. Restoration writes the destination license to those routes. A
+replica beside an unencrypted component is rejected, because restoration
+writes no license there. Model-based restoration requires v2 models.
+Regenerate older recovery archives.
 
 ### Decryption behavior
 

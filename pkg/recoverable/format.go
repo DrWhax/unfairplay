@@ -183,12 +183,10 @@ func newSINF(p []byte, metadata applicationMetadata) ([]byte, error) {
 	return rewrap(source, p, license{PrivatePlaintext: plain, SourceSHA256: hash(source), LogicalKeySHA256: hash(logical[:])})
 }
 
-func encryptInto(input, mp, out string) error {
-	p, e := model(mp)
-	if e != nil {
-		return e
-	}
-	defer clear(p)
+// encryptInto restores input with destination licenses encoded for model p,
+// which is either a saved v2 model or one derived from an authenticated
+// credential. The caller owns and clears p.
+func encryptInto(input string, p []byte, out string) error {
 	z, e := zip.OpenReader(input)
 	if e != nil {
 		return e
@@ -228,6 +226,17 @@ func encryptInto(input, mp, out string) error {
 		return e
 	}
 	defer clear(sinf)
+	// Reparse the complete generated private record, independently of the
+	// logical-key check performed while encoding it.
+	check, e := extractMetadata(sinf, p)
+	if e != nil {
+		return e
+	}
+	same := bytes.Equal(check.ContentKey, metadata.ContentKey) && bytes.Equal(check.PrivateIV, metadata.PrivateIV)
+	check.clearSecrets()
+	if !same {
+		return errors.New("generated SINF does not carry the recovered content key")
+	}
 	encrypted := filepath.Join(out, "restored.ipa")
 	if e = f.RestoreRecoverableContent(input, encrypted, metadata.ContentKey, sinf); e != nil {
 		return e
@@ -237,7 +246,7 @@ func encryptInto(input, mp, out string) error {
 		return e
 	}
 	defer os.RemoveAll(tmp)
-	r, e := f.DecryptIPA(f.DecryptOptions{InputPath: encrypted, ModelPath: mp, OutputPath: filepath.Join(tmp, "plain.ipa"), ReportPath: filepath.Join(tmp, "report.json")})
+	r, e := f.DecryptIPA(f.DecryptOptions{InputPath: encrypted, ModelPack: p, OutputPath: filepath.Join(tmp, "plain.ipa"), ReportPath: filepath.Join(tmp, "report.json")})
 	if e != nil {
 		return e
 	}
@@ -247,23 +256,24 @@ func encryptInto(input, mp, out string) error {
 	return nil
 }
 
-func pack(input, mp, output string) (err error) {
+// pack decrypts input with model p and replaces its licenses with one
+// recovery record. The caller owns and clears p.
+func pack(input string, p []byte, output string) (err error) {
 	protected, e := f.UnencryptedBundles(input)
 	if e != nil {
 		return e
 	}
-	p, e := model(mp)
+	inert, e := f.UnencryptedLicenseRoutes(input)
 	if e != nil {
 		return e
 	}
-	defer clear(p)
 	tmp, e := os.MkdirTemp(filepath.Dir(output), ".minimal-pack-")
 	if e != nil {
 		return e
 	}
 	defer os.RemoveAll(tmp)
 	plain := filepath.Join(tmp, "plain.ipa")
-	result, e := f.DecryptIPA(f.DecryptOptions{InputPath: input, ModelPath: mp, OutputPath: plain, ReportPath: filepath.Join(tmp, "report.json")})
+	result, e := f.DecryptIPA(f.DecryptOptions{InputPath: input, ModelPack: p, OutputPath: plain, ReportPath: filepath.Join(tmp, "report.json")})
 	if e != nil {
 		return e
 	}
@@ -289,29 +299,22 @@ func pack(input, mp, output string) (err error) {
 	if ms[recoveryPath] != nil {
 		return errors.New("existing SINF recovery material")
 	}
-	var metadata applicationMetadata
+	// Identical replicas at declared manifest routes beside encrypted
+	// components are dropped here and written again during restoration.
+	license, mainPath, e := mainLicense(ms, "source")
+	if e != nil {
+		return e
+	}
+	if e = rejectUnencryptedReplicas(ms, mainPath, inert); e != nil {
+		clear(license)
+		return e
+	}
+	metadata, e := extractMetadata(license, p)
+	clear(license)
+	if e != nil {
+		return e
+	}
 	defer metadata.clearSecrets()
-	count := 0
-	for name, v := range ms {
-		if !strings.HasSuffix(name, ".sinf") {
-			continue
-		}
-		b, e := read(v)
-		if e != nil {
-			return e
-		}
-		if name != strings.TrimSuffix(recoveryPath, "-recovery") {
-			return errors.New("source SINF route does not match main executable")
-		}
-		metadata, e = extractMetadata(b, p)
-		if e != nil {
-			return e
-		}
-		count++
-	}
-	if count != 1 {
-		return errors.New("one source SINF required")
-	}
 	out, e := os.OpenFile(output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
 		return e
@@ -328,28 +331,13 @@ func pack(input, mp, output string) (err error) {
 		if ms[n] == nil {
 			continue
 		}
-		keep := false
-		for _, prefix := range protected {
-			if strings.HasPrefix(n, prefix) {
-				keep = true
-			}
-		}
-		if keep {
+		switch packMemberAction(n, v.FileInfo().IsDir(), protected) {
+		case packDrop:
+			continue
+		case packCopy:
 			if e = w.Copy(v); e != nil {
 				return e
 			}
-			continue
-		}
-		if v.FileInfo().IsDir() || strings.HasSuffix(n, ".sinf") || strings.EqualFold(filepath.Base(n), "iTunesMetadata.plist") {
-			continue
-		}
-		skip := false
-		for _, c := range strings.Split(n, "/") {
-			if c == "_MASReceipt" {
-				skip = true
-			}
-		}
-		if skip {
 			continue
 		}
 		data, e := read(v)
@@ -388,6 +376,37 @@ func pack(input, mp, output string) (err error) {
 		return e
 	}
 	return out.Close()
+}
+
+type packAction int
+
+const (
+	packRewrite packAction = iota
+	packCopy
+	packDrop
+)
+
+// packMemberAction decides how pack emits a decrypted member. Licenses are
+// dropped before unencrypted bundles are copied raw, so a source license is
+// never carried into a recoverable archive.
+func packMemberAction(n string, dir bool, protected []string) packAction {
+	if strings.HasSuffix(n, ".sinf") {
+		return packDrop
+	}
+	for _, prefix := range protected {
+		if strings.HasPrefix(n, prefix) {
+			return packCopy
+		}
+	}
+	if dir || strings.EqualFold(filepath.Base(n), "iTunesMetadata.plist") {
+		return packDrop
+	}
+	for _, c := range strings.Split(n, "/") {
+		if c == "_MASReceipt" {
+			return packDrop
+		}
+	}
+	return packRewrite
 }
 
 func recoveryMemberPath(ms map[string]*zip.File) (string, error) {
