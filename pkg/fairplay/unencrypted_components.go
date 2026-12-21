@@ -60,20 +60,41 @@ func unusedComponentEnvelope(n string, inert map[string]bool) bool {
 	return false
 }
 
-// Only whole nested bundles containing no encrypted image qualify for raw copy.
-func UnencryptedBundles(input string) ([]string, error) {
+func openComponentIndex(input string) (*zip.ReadCloser, map[string]*zip.File, error) {
 	z, e := zip.OpenReader(input)
+	if e != nil {
+		return nil, nil, e
+	}
+	files := map[string]*zip.File{}
+	for _, v := range z.File {
+		if files[v.Name] != nil {
+			z.Close()
+			return nil, nil, fmt.Errorf("duplicate")
+		}
+		files[v.Name] = v
+	}
+	return z, files, nil
+}
+
+// UnencryptedLicenseRoutes returns the license routes adjacent to Mach-O
+// components without an encrypted range. Restoration consumes no envelope
+// and writes no license at these routes.
+func UnencryptedLicenseRoutes(input string) (map[string]bool, error) {
+	z, files, e := openComponentIndex(input)
 	if e != nil {
 		return nil, e
 	}
 	defer z.Close()
-	files := map[string]*zip.File{}
-	for _, v := range z.File {
-		if files[v.Name] != nil {
-			return nil, fmt.Errorf("duplicate")
-		}
-		files[v.Name] = v
+	return unencryptedLicenseRoutes(files)
+}
+
+// Only whole nested bundles containing no encrypted image qualify for raw copy.
+func UnencryptedBundles(input string) ([]string, error) {
+	z, files, e := openComponentIndex(input)
+	if e != nil {
+		return nil, e
 	}
+	defer z.Close()
 	inert, e := unencryptedLicenseRoutes(files)
 	if e != nil {
 		return nil, e
