@@ -115,6 +115,9 @@ func RestoreRecoverableContent(input, output string, appkey, sinf []byte) (err e
 			}
 			continue
 		}
+		if isFatStaticArchive(probe) {
+			continue
+		}
 		data, e := zipBytes(v)
 		if e != nil {
 			return e

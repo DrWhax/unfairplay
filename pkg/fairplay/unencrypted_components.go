@@ -31,6 +31,9 @@ func unencryptedLicenseRoutes(files map[string]*zip.File) (map[string]bool, erro
 			}
 			continue
 		}
+		if isFatStaticArchive(probe) {
+			continue
+		}
 		b, e := zipBytes(v)
 		if e != nil {
 			return nil, e
@@ -102,7 +105,7 @@ func UnencryptedBundles(input string) ([]string, error) {
 			if len(probe) < 4 {
 				continue
 			}
-			if !isFatMachO(probe) && !(probe[0] == 0xce && probe[1] == 0xfa && probe[2] == 0xed && probe[3] == 0xfe) && !(probe[0] == 0xcf && probe[1] == 0xfa && probe[2] == 0xed && probe[3] == 0xfe) {
+			if isFatStaticArchive(probe) || !isFatMachO(probe) && !(probe[0] == 0xce && probe[1] == 0xfa && probe[2] == 0xed && probe[3] == 0xfe) && !(probe[0] == 0xcf && probe[1] == 0xfa && probe[2] == 0xed && probe[3] == 0xfe) {
 				continue
 			}
 			seen = true

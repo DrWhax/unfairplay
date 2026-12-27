@@ -250,7 +250,7 @@ func extractMacOSApp(ctx context.Context, archive *zip.ReadCloser, destination s
 		if err != nil {
 			return nil, nil, err
 		}
-		macho := len(probe) >= 4 && (binary.LittleEndian.Uint32(probe[:4]) == mhMagic32 || binary.LittleEndian.Uint32(probe[:4]) == mhMagic64 || isFatMachO(probe) || isKnownUnsupportedMachO(probe))
+		macho := len(probe) >= 4 && (binary.LittleEndian.Uint32(probe[:4]) == mhMagic32 || binary.LittleEndian.Uint32(probe[:4]) == mhMagic64 || isFatMachO(probe) || isKnownUnsupportedMachO(probe)) && (relative == executable || !isFatStaticArchive(probe))
 		if macho {
 			blob, err := zipBytes(file)
 			if err != nil {

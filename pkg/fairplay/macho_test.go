@@ -2,6 +2,8 @@ package fairplay
 
 import (
 	"archive/zip"
+	"bytes"
+	"context"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -320,6 +322,85 @@ func TestUniversalMachOEncryptionClassification(t *testing.T) {
 	}
 	if slices[1].offset != 16384 || slices[1].layout.cpuType != cpuTypeARM64 || slices[1].layout.cryptID != 1 {
 		t.Fatalf("unexpected ARM64 slice: %+v", slices[1])
+	}
+}
+
+func fatStaticArchiveFixture() []byte {
+	blob := make([]byte, 4096+8+4096)
+	binary.BigEndian.PutUint32(blob[0:], fatMagic)
+	binary.BigEndian.PutUint32(blob[4:], 2)
+	for index, offset := range []uint32{4096, 8192} {
+		entry := 8 + index*20
+		binary.BigEndian.PutUint32(blob[entry:], cpuTypeARM64)
+		binary.BigEndian.PutUint32(blob[entry+4:], uint32(index))
+		binary.BigEndian.PutUint32(blob[entry+8:], offset)
+		binary.BigEndian.PutUint32(blob[entry+12:], 8)
+		copy(blob[offset:], arArchiveMagic)
+	}
+	return blob
+}
+
+func TestFatStaticArchiveIsNotMachO(t *testing.T) {
+	blob := fatStaticArchiveFixture()
+	if !isFatMachO(blob) || !isFatStaticArchive(blob) {
+		t.Fatal("fat static archive was not identified")
+	}
+	if _, err := parseMachOSlices(blob, uint64(len(blob))); err == nil {
+		t.Fatal("parsed fat static archive as Mach-O")
+	}
+	if routes, err := unencryptedLicenseRoutes(researchFixture(t, blob)); err != nil || len(routes) != 0 {
+		t.Fatalf("static archive was not skipped: %v, %v", routes, err)
+	}
+	for _, test := range []struct {
+		name string
+		edit func([]byte)
+	}{
+		{"overlapping slices", func(b []byte) { binary.BigEndian.PutUint32(b[28+8:], 4096) }},
+		{"slice overlaps table", func(b []byte) { binary.BigEndian.PutUint32(b[8+8:], 32) }},
+		{"slice exceeds file", func(b []byte) { binary.BigEndian.PutUint32(b[8+12:], uint32(len(b))) }},
+		{"slice too short", func(b []byte) { binary.BigEndian.PutUint32(b[8+12:], 7) }},
+		{"misaligned slice", func(b []byte) { binary.BigEndian.PutUint32(b[28+16:], 14) }},
+		{"mixed slice types", func(b []byte) { b[8192] = 0 }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bad := append([]byte(nil), blob...)
+			test.edit(bad)
+			if isFatStaticArchive(bad) {
+				t.Fatal("accepted invalid static archive")
+			}
+			if _, err := unencryptedLicenseRoutes(researchFixture(t, bad)); err == nil {
+				t.Fatal("skipped invalid universal image")
+			}
+		})
+	}
+}
+
+func TestFatStaticArchiveAcrossScanners(t *testing.T) {
+	const member = "Payload/Example.app/Frameworks/Static.framework/libSynthetic.a"
+	blob := fatStaticArchiveFixture()
+	input := macOSFixtureIPA(t, map[string][]byte{member: blob})
+	if _, opened, err := openIPAInventory(input); err == nil || err.Error() != "IPA contains no supported encrypted Mach-O images" {
+		if opened != nil {
+			opened.Close()
+		}
+		t.Fatalf("unexpected inventory result: %v", err)
+	} else if opened != nil {
+		opened.Close()
+	}
+	if bundles, err := UnencryptedBundles(input); err != nil || len(bundles) != 0 {
+		t.Fatalf("bundle scan: %v, %v", bundles, err)
+	}
+	output := filepath.Join(t.TempDir(), "Example.app")
+	result, err := convertDecryptedIPA(context.Background(), MacOSAppOptions{input, output}, func(context.Context, ...string) error { return nil })
+	if err != nil || result.ConvertedImages != 1 {
+		t.Fatalf("app conversion: %+v, %v", result, err)
+	}
+	copied, err := os.ReadFile(filepath.Join(output, "Frameworks", "Static.framework", "libSynthetic.a"))
+	if err != nil || !bytes.Equal(copied, blob) {
+		t.Fatalf("static archive was not copied unchanged: %v", err)
+	}
+	if err := RestoreRecoverableContent(input, filepath.Join(t.TempDir(), "restored.ipa"), make([]byte, 16), nil); err == nil || err.Error() != "no encrypted ranges to restore" {
+		t.Fatalf("unexpected recovery result: %v", err)
 	}
 }
 
