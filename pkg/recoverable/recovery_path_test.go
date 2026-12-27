@@ -48,6 +48,39 @@ func recoveryPathFixture(t *testing.T, exe string, extra map[string][]byte) *zip
 	t.Cleanup(func() { z.Close() })
 	return z
 }
+
+func TestMembersAcceptSafeResourceSymlink(t *testing.T) {
+	archivePath := filepath.Join(t.TempDir(), "symlink.ipa")
+	file, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(file)
+	header := &zip.FileHeader{Name: "Payload/Test.app/Developer/SDK/usr/include/pthread.h", Method: zip.Store}
+	header.SetMode(os.ModeSymlink | 0o777)
+	entry, err := writer.CreateHeader(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte("pthread/pthread.h")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.OpenReader(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	m, err := members(archive)
+	if err != nil || m[header.Name] == nil || m[header.Name].Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("safe resource symlink rejected: %v", err)
+	}
+}
 func TestRecoveryPathFollowsExecutable(t *testing.T) {
 	z := recoveryPathFixture(t, "Executable", nil)
 	m, e := members(z)
