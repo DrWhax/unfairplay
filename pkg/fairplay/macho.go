@@ -32,6 +32,8 @@ const (
 	csMagicCodeDirectory               = 0xfade0c02
 )
 
+var arArchiveMagic = []byte("!<arch>\n")
+
 type machoLayout struct {
 	cpuType, cpuSubtype            uint32
 	cryptOffset, cryptSize         uint32
@@ -248,6 +250,58 @@ func isFatMachO(blob []byte) bool {
 	default:
 		return false
 	}
+}
+
+// Fat static archives share the universal Mach-O magic. Only a complete,
+// geometrically valid table whose every slice starts with the ar magic qualifies.
+func isFatStaticArchive(blob []byte) bool {
+	if !isFatMachO(blob) || len(blob) < 8 {
+		return false
+	}
+	magic := binary.BigEndian.Uint32(blob[:4])
+	var order binary.ByteOrder = binary.BigEndian
+	if magic == fatCigam || magic == fatCigam64 {
+		order = binary.LittleEndian
+	}
+	is64 := magic == fatMagic64 || magic == fatCigam64
+	entrySize := 20
+	if is64 {
+		entrySize = 32
+	}
+	count := int(order.Uint32(blob[4:8]))
+	if count <= 0 || count > 32 || count > (len(blob)-8)/entrySize {
+		return false
+	}
+	tableEnd := uint64(8 + count*entrySize)
+	type region struct{ offset, size uint64 }
+	regions := make([]region, 0, count)
+	for index := 0; index < count; index++ {
+		entry := blob[8+index*entrySize : 8+(index+1)*entrySize]
+		var offset, size uint64
+		if is64 {
+			offset, size = order.Uint64(entry[8:16]), order.Uint64(entry[16:24])
+		} else {
+			offset, size = uint64(order.Uint32(entry[8:12])), uint64(order.Uint32(entry[12:16]))
+		}
+		alignOffset := 16
+		if is64 {
+			alignOffset = 24
+		}
+		align := order.Uint32(entry[alignOffset : alignOffset+4])
+		if size < uint64(len(arArchiveMagic)) || offset < tableEnd || offset > uint64(len(blob)) || size > uint64(len(blob))-offset || align > 63 || offset&((uint64(1)<<align)-1) != 0 {
+			return false
+		}
+		for _, previous := range regions {
+			if offset < previous.offset+previous.size && previous.offset < offset+size {
+				return false
+			}
+		}
+		if !bytes.Equal(blob[offset:offset+uint64(len(arArchiveMagic))], arArchiveMagic) {
+			return false
+		}
+		regions = append(regions, region{offset, size})
+	}
+	return true
 }
 
 func isKnownUnsupportedMachO(blob []byte) bool {

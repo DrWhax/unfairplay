@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/DrWhax/unfairplay/internal/ipazip"
 	"github.com/DrWhax/unfairplay/internal/scinfo"
 	"howett.net/plist"
 )
@@ -45,10 +46,10 @@ func RestoreRecoverableContent(input, output string, appkey, sinf []byte) (err e
 				return fmt.Errorf("unsafe name")
 			}
 		}
-		if v.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink")
-		}
 		files[v.Name] = v
+	}
+	if err := ipazip.ValidateSymlinks(files); err != nil {
+		return err
 	}
 	if e := OmitAppleDoubleSidecars(files); e != nil {
 		return e
@@ -113,6 +114,9 @@ func RestoreRecoverableContent(input, output string, appkey, sinf []byte) (err e
 			if isKnownUnsupportedMachO(probe) {
 				return fmt.Errorf("unsupported Mach-O")
 			}
+			continue
+		}
+		if isFatStaticArchive(probe) {
 			continue
 		}
 		data, e := zipBytes(v)

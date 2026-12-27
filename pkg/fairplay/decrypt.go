@@ -199,6 +199,9 @@ func openIPAInventory(path string) (ipaInventory, *zip.ReadCloser, error) {
 			archive.Close()
 			return result, nil, fmt.Errorf("%s: unsupported Mach-O format; cannot establish complete encryption inventory", file.Name)
 		}
+		if isFatStaticArchive(probe) {
+			continue
+		}
 		slices, parseErr := parseMachOSlices(probe, file.UncompressedSize64)
 		if parseErr != nil {
 			archive.Close()

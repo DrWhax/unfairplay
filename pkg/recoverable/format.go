@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/DrWhax/unfairplay/internal/ipazip"
 	f "github.com/DrWhax/unfairplay/pkg/fairplay"
 	"howett.net/plist"
 )
@@ -126,10 +127,10 @@ func members(z *zip.ReadCloser) (map[string]*zip.File, error) {
 				return nil, errors.New("unsafe member")
 			}
 		}
-		if v.Mode()&os.ModeSymlink != 0 {
-			return nil, errors.New("symlink member")
-		}
 		m[v.Name] = v
+	}
+	if err := ipazip.ValidateSymlinks(m); err != nil {
+		return nil, err
 	}
 	return m, nil
 }
@@ -350,6 +351,12 @@ func pack(input, mp, output string) (err error) {
 			}
 		}
 		if skip {
+			continue
+		}
+		if v.Mode()&os.ModeSymlink != 0 {
+			if e = w.Copy(v); e != nil {
+				return e
+			}
 			continue
 		}
 		data, e := read(v)
